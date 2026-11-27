@@ -29,6 +29,7 @@ public:
     void timerCallback() override;
     bool keyPressed (const juce::KeyPress& key) override;
     void mouseDown (const juce::MouseEvent& event) override;
+    void mouseMove (const juce::MouseEvent& event) override;
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override;
@@ -159,10 +160,13 @@ private:
 
         std::function<void (EnvTarget)> onTargetChanged;
         std::function<void (const EnvelopeDef&)> onEnvelopeChanged;
+        std::function<void (bool)> onInlineEditStateChanged;
 
         void paint (juce::Graphics& g) override;
         void resized() override;
         void mouseDown (const juce::MouseEvent& e) override;
+        void mouseDoubleClick (const juce::MouseEvent& e) override;
+        void mouseMove (const juce::MouseEvent& e) override;
         void mouseDrag (const juce::MouseEvent& e) override;
         void mouseUp (const juce::MouseEvent& e) override;
 
@@ -175,10 +179,14 @@ private:
 
         juce::Rectangle<float> getPlotArea() const;
         juce::Rectangle<int>   getFooterCellArea (int stepIdx) const;
+        juce::Rectangle<int>   getRateReadoutBounds() const;
+        juce::Rectangle<int>   getLevelReadoutBounds() const;
         juce::Point<float>     getNodePosition (int stepIdx) const;
 
         void updateStepValues (int stepIdx, int nextRate, int nextLevel);
         void syncStepSliders();
+        void beginInlineEdit (bool isLevelField);
+        void finishInlineEdit (bool commit);
 
         EnvTarget activeTarget = EnvTarget::Dcw1;
         EnvelopeDef currentEnv {};
@@ -193,6 +201,9 @@ private:
         juce::TextButton endButton { "END" };
         juce::Slider stepRateSlider;
         juce::Slider stepLevelSlider;
+        juce::TextEditor inlineValueEditor;
+        bool inlineEditActive = false;
+        bool inlineEditIsLevel = false;
     };
 
     // Dual-mode Live Oscilloscope & NEC uPD933 Phase Distortion Shape Monitor
@@ -240,8 +251,26 @@ private:
                   juce::Colour litColour = juce::Colour (0xffef4444));
     void configureRotaryKnob (juce::Slider& slider, double minVal, double maxVal,
                               double stepVal, double defaultVal, bool bipolar = false);
+    enum class InlineValueMode
+    {
+        Integer = 0,
+        Percent,
+        Decimal
+    };
+
+    struct InlineEditableTarget
+    {
+        juce::Slider* slider = nullptr;
+        juce::Rectangle<int> hitBounds;
+        juce::Rectangle<int> editorBounds;
+        InlineValueMode mode = InlineValueMode::Integer;
+    };
+
     void styleHardwareButton (juce::TextButton& btn, bool active = false);
     void syncKeyboardFocusForScreen();
+    bool findInlineTargetAt (juce::Point<int> pos, InlineEditableTarget& outTarget) const;
+    void beginInlineEdit (const InlineEditableTarget& target);
+    void finishInlineEdit (bool commit);
 
     CZ1LookAndFeel customLookAndFeel;
     CZ1AudioProcessor& audioProcessor;
@@ -338,6 +367,10 @@ private:
     int flashTicks = 0;
     juce::String flashLine1;
     juce::String flashLine2;
+
+    juce::TextEditor inlineValueEditor;
+    InlineEditableTarget activeInlineTarget {};
+    bool inlineEditActive = false;
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool isDraggingFile = false;

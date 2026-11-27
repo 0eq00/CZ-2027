@@ -386,6 +386,35 @@ namespace
         g.drawText (juce::String (static_cast<int> (std::round (slider.getValue()))),
                     b.getX(), b.getBottom() + 9, b.getWidth(), 10, juce::Justification::centred, false);
     }
+
+    void configureInlineTextEditor (juce::TextEditor& ed)
+    {
+        ed.setMultiLine (false);
+        ed.setReturnKeyStartsNewLine (false);
+        ed.setScrollbarsShown (false);
+        ed.setCaretVisible (true);
+        ed.setPopupMenuEnabled (false);
+        ed.setJustification (juce::Justification::centred);
+        ed.setFont (juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::bold)));
+        ed.setBorder (juce::BorderSize<int> (1));
+        ed.setIndents (2, 1);
+        ed.setInputRestrictions (6, "0123456789-+%.");
+        ed.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff06202a));
+        ed.setColour (juce::TextEditor::textColourId, juce::Colour (0xffecfeff));
+        ed.setColour (juce::TextEditor::outlineColourId, kColCyan);
+        ed.setColour (juce::TextEditor::focusedOutlineColourId, kColCyanBright);
+        ed.setColour (juce::TextEditor::highlightColourId, kColCyan.withAlpha (0.35f));
+        ed.setColour (juce::TextEditor::highlightedTextColourId, juce::Colours::white);
+    }
+
+    bool parseNumericInput (const juce::String& raw, double& outValue)
+    {
+        const auto cleaned = raw.trim().removeCharacters ("%");
+        if (!cleaned.containsAnyOf ("0123456789"))
+            return false;
+        outValue = cleaned.getDoubleValue();
+        return std::isfinite (outValue);
+    }
 }
 
 // ==============================================================================
@@ -906,6 +935,13 @@ CZ1AudioProcessorEditor::EnvelopeEditorComponent::EnvelopeEditorComponent()
         const int curRate = toPanelRate (currentEnv.steps[selectedStep].rate);
         updateStepValues (selectedStep, curRate, static_cast<int> (std::round (stepLevelSlider.getValue())));
     });
+
+    configureInlineTextEditor (inlineValueEditor);
+    inlineValueEditor.setInputRestrictions (3, "0123456789");
+    inlineValueEditor.onReturnKey = [this]() { finishInlineEdit (true); };
+    inlineValueEditor.onEscapeKey = [this]() { finishInlineEdit (false); };
+    inlineValueEditor.onFocusLost = [this]() { finishInlineEdit (true); };
+    addChildComponent (inlineValueEditor);
 }
 
 int CZ1AudioProcessorEditor::EnvelopeEditorComponent::envKind() const noexcept
@@ -941,6 +977,9 @@ uint8_t CZ1AudioProcessorEditor::EnvelopeEditorComponent::toSysexLevel (int l) c
 
 void CZ1AudioProcessorEditor::EnvelopeEditorComponent::setTarget (EnvTarget target)
 {
+    if (inlineEditActive)
+        finishInlineEdit (false);
+
     if (activeTarget != target)
     {
         activeTarget = target;
@@ -1015,6 +1054,78 @@ juce::Rectangle<int> CZ1AudioProcessorEditor::EnvelopeEditorComponent::getFooter
     const int y = getHeight() - 54;
     const int w = (getWidth() - 16) / 8;
     return { 8 + stepIdx * w, y, w, 26 };
+}
+
+juce::Rectangle<int> CZ1AudioProcessorEditor::EnvelopeEditorComponent::getRateReadoutBounds() const
+{
+    return { 181, getHeight() - 25, 24, 21 };
+}
+
+juce::Rectangle<int> CZ1AudioProcessorEditor::EnvelopeEditorComponent::getLevelReadoutBounds() const
+{
+    return { 330, getHeight() - 25, 24, 21 };
+}
+
+void CZ1AudioProcessorEditor::EnvelopeEditorComponent::beginInlineEdit (bool isLevelField)
+{
+    const int st = std::clamp (selectedStep, 0, 7);
+    const int endIdx = std::clamp (static_cast<int> (currentEnv.end), 0, 7);
+    if (isLevelField && st == endIdx)
+        return;
+
+    inlineEditActive = true;
+    inlineEditIsLevel = isLevelField;
+
+    const int curVal = isLevelField
+        ? toPanelLevel (currentEnv.steps[st].level)
+        : toPanelRate (currentEnv.steps[st].rate);
+
+    const int barY = getHeight() - 25;
+    const juce::Rectangle<int> edBounds = isLevelField
+        ? juce::Rectangle<int> (318, barY + 1, 34, 19)
+        : juce::Rectangle<int> (172, barY + 1, 34, 19);
+
+    if (onInlineEditStateChanged)
+        onInlineEditStateChanged (true);
+
+    inlineValueEditor.setBounds (edBounds);
+    inlineValueEditor.setText (juce::String (curVal), false);
+    inlineValueEditor.setVisible (true);
+    inlineValueEditor.toFront (true);
+    inlineValueEditor.grabKeyboardFocus();
+    inlineValueEditor.selectAll();
+}
+
+void CZ1AudioProcessorEditor::EnvelopeEditorComponent::finishInlineEdit (bool commit)
+{
+    if (!inlineEditActive)
+        return;
+
+    inlineEditActive = false;
+    const bool wasLevel = inlineEditIsLevel;
+    const juce::String text = inlineValueEditor.getText();
+    inlineValueEditor.setVisible (false);
+
+    if (commit)
+    {
+        double parsed = 0.0;
+        if (parseNumericInput (text, parsed))
+        {
+            const int st = std::clamp (selectedStep, 0, 7);
+            const int clamped = std::clamp (static_cast<int> (std::round (parsed)), 0, 99);
+            const int curR = toPanelRate (currentEnv.steps[st].rate);
+            const int curL = (st == static_cast<int> (currentEnv.end)) ? 0 : toPanelLevel (currentEnv.steps[st].level);
+            if (wasLevel)
+                updateStepValues (st, curR, clamped);
+            else
+                updateStepValues (st, clamped, curL);
+        }
+    }
+
+    if (onInlineEditStateChanged)
+        onInlineEditStateChanged (false);
+
+    repaint();
 }
 
 juce::Point<float> CZ1AudioProcessorEditor::EnvelopeEditorComponent::getNodePosition (int stepIdx) const
@@ -1241,6 +1352,23 @@ void CZ1AudioProcessorEditor::EnvelopeEditorComponent::paint (juce::Graphics& g)
 void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseDown (const juce::MouseEvent& e)
 {
     const auto pos = e.position;
+    const auto pt = e.getPosition();
+
+    // Click directly on RATE or LVL numeric readout to type exact 0-99 value
+    if (getRateReadoutBounds().contains (pt))
+    {
+        beginInlineEdit (false);
+        return;
+    }
+
+    if (getLevelReadoutBounds().contains (pt))
+    {
+        beginInlineEdit (true);
+        return;
+    }
+
+    if (inlineEditActive)
+        finishInlineEdit (true);
 
     // Check step nodes first
     for (int i = 0; i < 8; ++i)
@@ -1263,7 +1391,7 @@ void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseDown (const juce::Mo
     // Check R1..R8 / L1..L8 footer cells
     for (int i = 0; i < 8; ++i)
     {
-        if (getFooterCellArea (i).contains (e.getPosition()))
+        if (getFooterCellArea (i).contains (pt))
         {
             selectedStep = i;
             syncStepSliders();
@@ -1271,6 +1399,32 @@ void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseDown (const juce::Mo
             return;
         }
     }
+}
+
+void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const auto pt = e.getPosition();
+    for (int i = 0; i < 8; ++i)
+    {
+        const auto cell = getFooterCellArea (i);
+        if (cell.contains (pt))
+        {
+            selectedStep = i;
+            syncStepSliders();
+            repaint();
+            const bool isLowerHalf = (pt.y >= cell.getCentreY());
+            beginInlineEdit (isLowerHalf);
+            return;
+        }
+    }
+}
+
+void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseMove (const juce::MouseEvent& e)
+{
+    const auto pt = e.getPosition();
+    const bool overRate = getRateReadoutBounds().contains (pt);
+    const bool overLevel = getLevelReadoutBounds().contains (pt) && (selectedStep != static_cast<int> (currentEnv.end));
+    setMouseCursor ((overRate || overLevel) ? juce::MouseCursor::IBeamCursor : juce::MouseCursor::NormalCursor);
 }
 
 void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseDrag (const juce::MouseEvent& e)
@@ -1684,12 +1838,11 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     addAndMakeVisible (volumeLabel);
 
     volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    volumeSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 46, 22);
+    volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    volumeSlider.setDoubleClickReturnValue (true, 0.85);
     volumeSlider.setColour (juce::Slider::thumbColourId, kColCyan);
-    volumeSlider.setColour (juce::Slider::textBoxTextColourId, kColTextPrimary);
-    volumeSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff0a0f16));
-    volumeSlider.setColour (juce::Slider::textBoxOutlineColourId, kColBorder);
     volumeSlider.setWantsKeyboardFocus (false);
+    volumeSlider.onValueChange = [this]() { repaint (980, 26, 286, 36); };
     addAndMakeVisible (volumeSlider);
     volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "volume", volumeSlider);
@@ -1788,12 +1941,11 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     addAndMakeVisible (chorusDepthLabel);
 
     chorusDepthSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    chorusDepthSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 40, 20);
+    chorusDepthSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    chorusDepthSlider.setDoubleClickReturnValue (true, 0.40);
     chorusDepthSlider.setColour (juce::Slider::thumbColourId, kColCyan);
-    chorusDepthSlider.setColour (juce::Slider::textBoxTextColourId, kColTextPrimary);
-    chorusDepthSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff0a0f16));
-    chorusDepthSlider.setColour (juce::Slider::textBoxOutlineColourId, kColBorder);
     chorusDepthSlider.setWantsKeyboardFocus (false);
+    chorusDepthSlider.onValueChange = [this]() { repaint (28, 494, 162, 32); };
     addAndMakeVisible (chorusDepthSlider);
     chorusDepthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "chorusDepth", chorusDepthSlider);
@@ -1833,6 +1985,13 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         else if (target == EnvTarget::Dcw1 || target == EnvTarget::Dcw2) line.dcw = nextEnv;
         else                                                             line.dca = nextEnv;
         audioProcessor.notifyLiveEdit();
+    };
+    envelopeEditor.onInlineEditStateChanged = [this] (bool editing)
+    {
+        if (editing)
+            keyboardComponent.setWantsKeyboardFocus (false);
+        else
+            syncKeyboardFocusForScreen();
     };
     addAndMakeVisible (envelopeEditor);
     addAndMakeVisible (waveformMonitor);
@@ -2190,6 +2349,13 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     keyboardComponent.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, kColCyan.withAlpha (0.28f));
     addAndMakeVisible (keyboardComponent);
 
+    // Inline Click-to-Type Value Editor (overlay, zero idle footprint)
+    configureInlineTextEditor (inlineValueEditor);
+    inlineValueEditor.onReturnKey = [this]() { finishInlineEdit (true); };
+    inlineValueEditor.onEscapeKey = [this]() { finishInlineEdit (false); };
+    inlineValueEditor.onFocusLost = [this]() { finishInlineEdit (true); };
+    addChildComponent (inlineValueEditor);
+
     // Initial State Sync
     envelopeEditor.setTarget (EnvTarget::Dcw1);
     refreshPresetList();
@@ -2252,6 +2418,12 @@ void CZ1AudioProcessorEditor::drawLed (juce::Graphics& g, juce::Rectangle<int> b
 
 void CZ1AudioProcessorEditor::syncKeyboardFocusForScreen()
 {
+    if (inlineEditActive)
+    {
+        keyboardComponent.setWantsKeyboardFocus (false);
+        return;
+    }
+
     if (currentScreen == LcdScreen::Name)
     {
         keyboardComponent.setWantsKeyboardFocus (false);
@@ -2262,6 +2434,140 @@ void CZ1AudioProcessorEditor::syncKeyboardFocusForScreen()
     {
         keyboardComponent.setWantsKeyboardFocus (true);
     }
+}
+
+bool CZ1AudioProcessorEditor::findInlineTargetAt (juce::Point<int> pos, InlineEditableTarget& outTarget) const
+{
+    // 0. Header VOLUME & Effect CHORUS DEPTH decimal readouts (0.00..1.00)
+    const juce::Rectangle<int> volHit (1214, 32, 48, 24);
+    if (volHit.contains (pos))
+    {
+        outTarget = { const_cast<juce::Slider*> (&volumeSlider), volHit, { 1214, 35, 48, 18 }, InlineValueMode::Decimal };
+        return true;
+    }
+
+    const juce::Rectangle<int> chorusHit (146, 498, 42, 24);
+    if (chorusHit.contains (pos))
+    {
+        outTarget = { const_cast<juce::Slider*> (&chorusDepthSlider), chorusHit, { 144, 501, 44, 18 }, InlineValueMode::Decimal };
+        return true;
+    }
+
+    // 1. DCO Pitch Env Velocity inline readout
+    const juce::Rectangle<int> dcoVelHit (856, 365, 46, 22);
+    if (dcoVelHit.contains (pos))
+    {
+        outTarget = { const_cast<juce::Slider*> (&dcoVelKnob), dcoVelHit, { 860, 368, 42, 18 }, InlineValueMode::Integer };
+        return true;
+    }
+
+    // 2. Rotary knobs with bottom numeric readout (DCW, DCA, DETUNE, VIBRATO)
+    const juce::Slider* const rotaryKnobs[] = {
+        &dcwKfKnob, &dcwVelKnob,
+        &dcaLevelKnob, &dcaVelKnob, &dcaKfKnob,
+        &detuneOctKnob, &detuneNoteKnob, &detuneFineKnob,
+        &vibDelayKnob, &vibRateKnob, &vibDepthKnob
+    };
+
+    for (const auto* knob : rotaryKnobs)
+    {
+        const auto b = knob->getBounds();
+        const juce::Rectangle<int> hit (b.getX(), b.getBottom() + 6, b.getWidth(), 16);
+        if (hit.contains (pos))
+        {
+            const juce::Rectangle<int> ed (b.getCentreX() - 22, b.getBottom() + 4, 44, 18);
+            outTarget = { const_cast<juce::Slider*> (knob), hit, ed, InlineValueMode::Integer };
+            return true;
+        }
+    }
+
+    // 3. DCW Depth Offset percentage readouts (-100%..+100%)
+    const juce::Rectangle<int> dcw1Hit (1196, 497, 46, 22);
+    if (dcw1Hit.contains (pos))
+    {
+        outTarget = { const_cast<juce::Slider*> (&dcw1OffsetSlider), dcw1Hit, { 1192, 499, 48, 18 }, InlineValueMode::Percent };
+        return true;
+    }
+
+    if (dcw2OffsetSlider.isEnabled())
+    {
+        const juce::Rectangle<int> dcw2Hit (1196, 525, 46, 22);
+        if (dcw2Hit.contains (pos))
+        {
+            outTarget = { const_cast<juce::Slider*> (&dcw2OffsetSlider), dcw2Hit, { 1192, 527, 48, 18 }, InlineValueMode::Percent };
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void CZ1AudioProcessorEditor::beginInlineEdit (const InlineEditableTarget& target)
+{
+    if (target.slider == nullptr)
+        return;
+
+    if (inlineEditActive)
+        finishInlineEdit (true);
+
+    activeInlineTarget = target;
+    inlineEditActive = true;
+    keyboardComponent.setWantsKeyboardFocus (false);
+
+    juce::String initialText;
+    if (target.mode == InlineValueMode::Percent)
+    {
+        initialText = juce::String (static_cast<int> (std::round (target.slider->getValue() * 100.0)));
+        inlineValueEditor.setInputRestrictions (5, "0123456789-+%");
+    }
+    else if (target.mode == InlineValueMode::Decimal)
+    {
+        initialText = juce::String (target.slider->getValue(), 2);
+        inlineValueEditor.setInputRestrictions (5, "0123456789.");
+    }
+    else
+    {
+        initialText = juce::String (static_cast<int> (std::round (target.slider->getValue())));
+        inlineValueEditor.setInputRestrictions (3, "0123456789");
+    }
+
+    inlineValueEditor.setBounds (target.editorBounds);
+    inlineValueEditor.setText (initialText, false);
+    inlineValueEditor.setVisible (true);
+    inlineValueEditor.toFront (true);
+    inlineValueEditor.grabKeyboardFocus();
+    inlineValueEditor.selectAll();
+}
+
+void CZ1AudioProcessorEditor::finishInlineEdit (bool commit)
+{
+    if (!inlineEditActive)
+        return;
+
+    inlineEditActive = false;
+    const auto target = activeInlineTarget;
+    activeInlineTarget = {};
+    const juce::String text = inlineValueEditor.getText();
+    inlineValueEditor.setVisible (false);
+
+    if (commit && target.slider != nullptr)
+    {
+        double parsed = 0.0;
+        if (parseNumericInput (text, parsed))
+        {
+            double nextVal = parsed;
+            if (target.mode == InlineValueMode::Percent)
+                nextVal = parsed / 100.0;
+            else if (target.mode == InlineValueMode::Integer)
+                nextVal = std::round (parsed);
+
+            nextVal = std::clamp (nextVal, target.slider->getMinimum(), target.slider->getMaximum());
+            target.slider->setValue (nextVal, juce::sendNotificationSync);
+        }
+    }
+
+    syncKeyboardFocusForScreen();
+    repaint();
 }
 
 void CZ1AudioProcessorEditor::updateLcdInlineControls()
@@ -2587,10 +2893,28 @@ void CZ1AudioProcessorEditor::onInitToneClicked()
 // Keyboard Rename & Drag-and-Drop .SYX
 // ==============================================================================
 
-void CZ1AudioProcessorEditor::mouseDown (const juce::MouseEvent&)
+void CZ1AudioProcessorEditor::mouseDown (const juce::MouseEvent& event)
 {
+    InlineEditableTarget target;
+    if (findInlineTargetAt (event.getPosition(), target))
+    {
+        beginInlineEdit (target);
+        return;
+    }
+
+    if (inlineEditActive)
+        finishInlineEdit (true);
+
     if (currentScreen == LcdScreen::Name && isShowing())
         grabKeyboardFocus();
+}
+
+void CZ1AudioProcessorEditor::mouseMove (const juce::MouseEvent& event)
+{
+    InlineEditableTarget target;
+    setMouseCursor (findInlineTargetAt (event.getPosition(), target)
+                        ? juce::MouseCursor::IBeamCursor
+                        : juce::MouseCursor::NormalCursor);
 }
 
 bool CZ1AudioProcessorEditor::keyPressed (const juce::KeyPress& key)
@@ -2825,7 +3149,7 @@ void CZ1AudioProcessorEditor::timerCallback()
     }
     else
     {
-        repaint (218, 88, 364, 110); // Keep LCD active voice count live
+        repaint (24, 524, 170, 40); // Keep active voice count below CHORUS DEPTH live
     }
 }
 
@@ -2907,6 +3231,11 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
     // Outlined Geometric CZ-2027 Logo
     drawCz2027OutlineLogo (g, { 18.0f, 25.0f, 196.0f, 30.0f });
 
+    // Master Volume numeric readout (unified with other sliders)
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.5f, juce::Font::bold));
+    g.setColour (kColCyanBright);
+    g.drawText (juce::String (volumeSlider.getValue(), 2), 1216, 34, 46, 20, juce::Justification::centredRight);
+
     CZ1PresetDef curPreset;
     CZ1Engine::EffectSettings curEff;
     CZ1Engine::DetuneParams curDet;
@@ -2960,6 +3289,22 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (kColBorderSubtle);
     g.drawHorizontalLine (466, 34.0f, 184.0f);
 
+    // Chorus Depth numeric readout (unified with other sliders)
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::bold));
+    g.setColour (kColCyanBright);
+    g.drawText (juce::String (chorusDepthSlider.getValue(), 2), 148, 500, 38, 20, juce::Justification::centredRight);
+
+    // Active Voices Readout directly beneath CHORUS DEPTH
+    g.setColour (kColBorderSubtle);
+    g.drawHorizontalLine (528, 34.0f, 184.0f);
+    const juce::String voiceSuffix = curEff.soloOn
+        ? " / 1 MONO"
+        : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 8 SINGLE" : " / 8 DUAL");
+    const juce::String voicesStr = "VOICES ACTIVE: " + juce::String (activeVoices) + voiceSuffix;
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 8.6f, juce::Font::bold));
+    g.setColour (activeVoices > 0 ? kColCyanBright : kColCyan.withAlpha (0.78f));
+    g.drawText (voicesStr, 28, 534, 162, 22, juce::Justification::centred, false);
+
     // ---- COLUMN 2: LCD + ENVELOPE + WAVEFORM MONITOR (x=212..588, y=82..574) ----
     drawPanelFrame ({ 212, 82, 376, 492 }, kColPanelBg);
 
@@ -2972,14 +3317,17 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff184b58));
     g.drawRoundedRectangle (lcdBox.toFloat().reduced (0.5f), 5.0f, 1.3f);
 
+    const bool hasLcdFooter = (currentScreen != LcdScreen::Default);
     const float cellW = static_cast<float> (lcdBox.getWidth() - 24) / 16.0f;
     const float cellH = 26.0f;
+    const int rowStartY = hasLcdFooter ? (lcdBox.getY() + 10) : (lcdBox.getY() + 20);
+    const int rowPitch  = hasLcdFooter ? 28 : 32;
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 16.5f, juce::Font::bold));
 
     for (int row = 0; row < 2; ++row)
     {
         const juce::String& rowText = (row == 0) ? lcd.line1 : lcd.line2;
-        const float yPos = static_cast<float> (lcdBox.getY() + 10 + row * 28);
+        const float yPos = static_cast<float> (rowStartY + row * rowPitch);
         for (int col = 0; col < 16; ++col)
         {
             const float xPos = static_cast<float> (lcdBox.getX() + 12) + static_cast<float> (col) * cellW;
@@ -2999,21 +3347,19 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
         }
     }
 
-    // LCD Footer Separator & Voice / Hint Status
-    g.setColour (juce::Colour (0xff0e3a46));
-    g.drawHorizontalLine (lcdBox.getBottom() - 24, static_cast<float> (lcdBox.getX() + 10), static_cast<float> (lcdBox.getRight() - 10));
+    // LCD Footer Separator & Edit Hint (only when in NAME or EFFECT edit screens)
+    if (hasLcdFooter)
+    {
+        g.setColour (juce::Colour (0xff0e3a46));
+        g.drawHorizontalLine (lcdBox.getBottom() - 24, static_cast<float> (lcdBox.getX() + 10), static_cast<float> (lcdBox.getRight() - 10));
 
-    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.2f, juce::Font::bold));
-    const juce::String voiceSuffix = curEff.soloOn
-        ? " / 1 MONO"
-        : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 8 SINGLE" : " / 8 DUAL");
-    const juce::String statusStr = (currentScreen == LcdScreen::Name)
-        ? "TYPE TO RENAME | ENTER=DONE"
-        : ("VOICES ACTIVE: " + juce::String (activeVoices) + voiceSuffix);
-    g.setColour (currentScreen == LcdScreen::Name ? kColCyanBright : kColCyan.withAlpha (0.72f));
-    const int statusW = (currentScreen == LcdScreen::Default) ? (lcdBox.getWidth() - 20) : 176;
-    g.drawText (statusStr, lcdBox.getX() + 10, lcdBox.getBottom() - 22, statusW, 18,
-                currentScreen == LcdScreen::Default ? juce::Justification::centred : juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.2f, juce::Font::bold));
+        const juce::String hintStr = (currentScreen == LcdScreen::Name)
+            ? "TYPE TO RENAME | ENTER=DONE"
+            : "EFFECT PARAMETER EDIT";
+        g.setColour (currentScreen == LcdScreen::Name ? kColCyanBright : kColCyan.withAlpha (0.72f));
+        g.drawText (hintStr, lcdBox.getX() + 10, lcdBox.getBottom() - 22, 176, 18, juce::Justification::centredLeft);
+    }
 
     // ---- COLUMN 3: PARAMETER PANEL (x=598..1264, y=82..574) ----
     drawPanelFrame ({ 598, 82, 666, 492 }, kColPanelBg);
@@ -3240,7 +3586,7 @@ void CZ1AudioProcessorEditor::resized()
     saveSyxButton.setBounds  (706, 30, 88, 28);
     initBankButton.setBounds (802, 30, 84, 28);
     volumeLabel.setBounds    (980, 12, 282, 16);
-    volumeSlider.setBounds   (980, 30, 282, 28);
+    volumeSlider.setBounds   (980, 34, 232, 20);
 
     // Column 1: EFFECT Section
     effectPortamentoBtn.setBounds (32,  132, 73, 48);
@@ -3254,7 +3600,7 @@ void CZ1AudioProcessorEditor::resized()
     glideToggle.setBounds         (34, 388, 150, 28);
     chorusButton.setBounds        (34, 422, 150, 28);
     chorusDepthLabel.setBounds    (34, 478, 150, 16);
-    chorusDepthSlider.setBounds   (32, 498, 154, 26);
+    chorusDepthSlider.setBounds   (32, 500, 114, 20);
 
     // Column 2: LCD Inline Controls + Envelope Editor + Waveform Monitor
     lcdDecBtn.setBounds  (400, 171, 24, 18);
