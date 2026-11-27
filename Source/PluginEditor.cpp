@@ -1962,6 +1962,8 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
 
     setupLcdMiniBtn (lcdDecBtn,  [this]() { applyEffectAdjust (-1); });
     setupLcdMiniBtn (lcdIncBtn,  [this]() { applyEffectAdjust (+1); });
+    lcdDecBtn.setRepeatSpeed (320, 65);
+    lcdIncBtn.setRepeatSpeed (320, 65);
     setupLcdMiniBtn (lcdNextBtn, [this]() { cycleEffectField(); });
     setupLcdMiniBtn (lcdHomeBtn, [this]()
     {
@@ -2732,12 +2734,12 @@ void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
     if (currentScreen == LcdScreen::EffectPortamento)
     {
         if (cursorField == 0) eff.portamentoSweep = (eff.portamentoSweep == 0) ? 1 : 0;
-        else                  eff.portamentoTime  = std::clamp (eff.portamentoTime + delta * 2, 0, 99);
+        else                  eff.portamentoTime  = std::clamp (eff.portamentoTime + delta, 0, 99);
     }
     else if (currentScreen == LcdScreen::EffectGlide)
     {
         if (cursorField == 0) eff.glideNote = std::clamp (eff.glideNote + delta, -12, 12);
-        else                  eff.glideTime = std::clamp (eff.glideTime + delta * 2, 0, 99);
+        else                  eff.glideTime = std::clamp (eff.glideTime + delta, 0, 99);
     }
     else if (currentScreen == LcdScreen::EffectBendRange)
     {
@@ -2745,8 +2747,8 @@ void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
     }
     else if (currentScreen == LcdScreen::EffectMwAt)
     {
-        if (mwPage == 0)      eff.modWheelDepth      = std::clamp (eff.modWheelDepth + delta * 2, 0, 99);
-        else if (mwPage == 1) eff.modAfterTouchDepth = std::clamp (eff.modAfterTouchDepth + delta * 2, 0, 99);
+        if (mwPage == 0)      eff.modWheelDepth      = std::clamp (eff.modWheelDepth + delta, 0, 99);
+        else if (mwPage == 1) eff.modAfterTouchDepth = std::clamp (eff.modAfterTouchDepth + delta, 0, 99);
         else                  eff.ampAfterTouchRange = std::clamp (eff.ampAfterTouchRange + delta, 0, 15);
     }
 
@@ -3187,7 +3189,7 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
         {
             const juce::String sign = (eff.glideNote >= 0) ? "+" : "-";
             return { pad16 ("     GLIDE"),
-                     pad16 ("NOTE=" + sign + fmt2 (std::abs (eff.glideNote)) + "  TIME=" + fmt2 (eff.glideTime)),
+                     pad16 ("NOTE=" + sign + fmt2 (std::abs (eff.glideNote)) + " TIME=" + fmt2 (eff.glideTime)),
                      1, (cursorField == 0) ? 5 : 14, (cursorField == 0) ? 3 : 2 };
         }
 
