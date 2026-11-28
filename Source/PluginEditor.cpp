@@ -1451,6 +1451,16 @@ void CZ1AudioProcessorEditor::EnvelopeEditorComponent::mouseUp (const juce::Mous
 CZ1AudioProcessorEditor::WaveformMonitorComponent::WaveformMonitorComponent (CZ1AudioProcessor& proc)
     : processor (proc)
 {
+    lineToggleBtn.setWantsKeyboardFocus (false);
+    lineToggleBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff0b3542));
+    lineToggleBtn.setColour (juce::TextButton::textColourOffId, kColCyanBright);
+    lineToggleBtn.onClick = [this]()
+    {
+        if (onLineSelectRequested)
+            onLineSelectRequested (activeLineIdx == 0 ? 1 : 0);
+    };
+    addAndMakeVisible (lineToggleBtn);
+
     modeToggleBtn.setWantsKeyboardFocus (false);
     modeToggleBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff121a26));
     modeToggleBtn.setColour (juce::TextButton::textColourOffId, kColCyanBright);
@@ -1461,14 +1471,162 @@ CZ1AudioProcessorEditor::WaveformMonitorComponent::WaveformMonitorComponent (CZ1
         repaint();
     };
     addAndMakeVisible (modeToggleBtn);
+
+    srcSineBtn.setWantsKeyboardFocus (false);
+    srcSineBtn.onClick = [this]()
+    {
+        setLineSourceParam (activeLineIdx, CZ1Engine::OscSource::InternalSine);
+        computePdPreview();
+        updateSourceButtonStyles();
+        repaint();
+    };
+    addAndMakeVisible (srcSineBtn);
+
+    srcWtBtn.setWantsKeyboardFocus (false);
+    srcWtBtn.onClick = [this]()
+    {
+        setLineSourceParam (activeLineIdx, CZ1Engine::OscSource::Wavetable);
+        computePdPreview();
+        updateSourceButtonStyles();
+        repaint();
+    };
+    addAndMakeVisible (srcWtBtn);
+
+    loadWavBtn.setWantsKeyboardFocus (false);
+    loadWavBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff0d2d37));
+    loadWavBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa5f3fc));
+    loadWavBtn.onClick = [this]()
+    {
+        const int targetLine = activeLineIdx;
+        wtFileChooser = std::make_unique<juce::FileChooser> (
+            "Load Serum/Vital Mono Wavetable WAV for Line " + juce::String (targetLine + 1),
+            juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+            "*.wav;*.WAV");
+
+        const auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+        wtFileChooser->launchAsync (flags, [this, targetLine] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (!file.existsAsFile())
+                return;
+
+            if (processor.loadWavetableFile (targetLine, file))
+            {
+                setLineSourceParam (targetLine, CZ1Engine::OscSource::Wavetable);
+                computePdPreview();
+                updateSourceButtonStyles();
+                repaint();
+                if (onStatusFlash)
+                {
+                    int frames = 0;
+                    {
+                        const juce::ScopedLock sl (processor.getEngineLock());
+                        frames = processor.getEngine().getLineWavetable (targetLine).numFrames;
+                    }
+                    onStatusFlash ("L" + juce::String (targetLine + 1) + " WT LOADED",
+                                   file.getFileNameWithoutExtension().toUpperCase().substring (0, 10) + " " + juce::String (frames) + "F");
+                }
+            }
+            else if (onStatusFlash)
+            {
+                onStatusFlash ("WAV LOAD ERROR", "INVALID WAV FILE");
+            }
+        });
+    };
+    addAndMakeVisible (loadWavBtn);
+
+    wtPosSlider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    wtPosSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    wtPosSlider.setRange (0.0, 1.0, 0.001);
+    wtPosSlider.setDoubleClickReturnValue (true, 0.0);
+    wtPosSlider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
+                                     juce::MathConstants<float>::pi * 2.75f,
+                                     true);
+    wtPosSlider.setMouseDragSensitivity (130);
+    wtPosSlider.setWantsKeyboardFocus (false);
+    wtPosSlider.onValueChange = [this]()
+    {
+        const float v = static_cast<float> (wtPosSlider.getValue());
+        setLinePositionParam (activeLineIdx, v);
+        activeWtPosition = v;
+        computePdPreview();
+        repaint();
+    };
+    addAndMakeVisible (wtPosSlider);
+
+    updateSourceButtonStyles();
     computePdPreview();
 }
 
-void CZ1AudioProcessorEditor::WaveformMonitorComponent::setActiveLineContext (int lineIndex, const PresetLine& line, float dcwOffset)
+void CZ1AudioProcessorEditor::WaveformMonitorComponent::setLineSourceParam (int lineIdx, CZ1Engine::OscSource src)
 {
-    activeLineIdx = lineIndex;
+    const int idx = std::clamp (lineIdx, 0, 1);
+    const char* paramId = (idx == 0) ? "wt1Source" : "wt2Source";
+    if (auto* p = processor.getVTS().getParameter (paramId))
+        p->setValueNotifyingHost (src == CZ1Engine::OscSource::Wavetable ? 1.0f : 0.0f);
+
+    const juce::ScopedLock sl (processor.getEngineLock());
+    processor.getEngine().setLineSource (idx, src);
+}
+
+void CZ1AudioProcessorEditor::WaveformMonitorComponent::setLinePositionParam (int lineIdx, float pos0to1)
+{
+    const int idx = std::clamp (lineIdx, 0, 1);
+    const float clamped = std::clamp (pos0to1, 0.0f, 1.0f);
+    const char* paramId = (idx == 0) ? "wt1Position" : "wt2Position";
+    if (auto* p = processor.getVTS().getParameter (paramId))
+        p->setValueNotifyingHost (p->convertTo0to1 (clamped));
+
+    const juce::ScopedLock sl (processor.getEngineLock());
+    processor.getEngine().setWavetablePosition (idx, clamped);
+}
+
+void CZ1AudioProcessorEditor::WaveformMonitorComponent::updateSourceButtonStyles()
+{
+    const int effIdx = mirrorsLine1 ? 0 : activeLineIdx;
+    const bool isWt = (lineSources[static_cast<size_t> (effIdx)] == CZ1Engine::OscSource::Wavetable);
+
+    srcSineBtn.setToggleState (!isWt, juce::dontSendNotification);
+    srcSineBtn.setColour (juce::TextButton::buttonColourId, !isWt ? juce::Colour (0xff0b3542) : juce::Colour (0xff121822));
+    srcSineBtn.setColour (juce::TextButton::textColourOffId, !isWt ? kColCyanBright : kColTextMuted);
+    srcSineBtn.setColour (juce::TextButton::textColourOnId, kColCyanBright);
+
+    srcWtBtn.setToggleState (isWt, juce::dontSendNotification);
+    srcWtBtn.setColour (juce::TextButton::buttonColourId, isWt ? juce::Colour (0xff2b1b42) : juce::Colour (0xff121822));
+    srcWtBtn.setColour (juce::TextButton::textColourOffId, isWt ? juce::Colour (0xffe879f9) : kColTextMuted);
+    srcWtBtn.setColour (juce::TextButton::textColourOnId, juce::Colour (0xffe879f9));
+
+    lineToggleBtn.setButtonText ("LINE " + juce::String (activeLineIdx + 1));
+    wtPosSlider.setEnabled (isWt && !mirrorsLine1);
+    srcSineBtn.setEnabled (!mirrorsLine1);
+    srcWtBtn.setEnabled (!mirrorsLine1);
+    loadWavBtn.setEnabled (!mirrorsLine1);
+}
+
+void CZ1AudioProcessorEditor::WaveformMonitorComponent::setActiveLineContext (int lineIndex, int lineMode, const PresetLine& line, float dcwOffset)
+{
+    activeLineIdx = std::clamp (lineIndex, 0, 1);
+    currentLineMode = lineMode;
     activeLine = line;
     dcwDepthOffset = dcwOffset;
+    mirrorsLine1 = (activeLineIdx == 1 && currentLineMode == 2);
+
+    const int effIdx = mirrorsLine1 ? 0 : activeLineIdx;
+    {
+        const juce::ScopedLock sl (processor.getEngineLock());
+        const auto& eng = processor.getEngine();
+        lineSources[0] = eng.getLineSource (0);
+        lineSources[1] = eng.getLineSource (1);
+        lineWtFrames[0] = eng.getLineWavetable (0).numFrames;
+        lineWtFrames[1] = eng.getLineWavetable (1).numFrames;
+        activeWtName = juce::String (eng.getLineWavetable (effIdx).name);
+        activeWtPosition = eng.getWavetablePosition (effIdx);
+    }
+
+    if (!wtPosSlider.isMouseButtonDown() && std::abs (wtPosSlider.getValue() - activeWtPosition) > 0.0005)
+        wtPosSlider.setValue (activeWtPosition, juce::dontSendNotification);
+
+    updateSourceButtonStyles();
     computePdPreview();
 }
 
@@ -1509,91 +1667,143 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::computePdPreview()
     const int rawDcw = std::clamp (static_cast<int> (std::round ((peakLevel / 127.0f) * 1016.0f + dcwDepthOffset * 1016.0f)), 0, 1016);
     const int ldcw   = std::clamp (rawDcw, 0, 960);
     const int pivot  = (0x400 > ldcw) ? (0x400 - ldcw) : 1;
+    const float pivotF = static_cast<float> (pivot);
 
     const bool hasW2 = ((activeLine.rawWord >> 9) & 1) != 0;
     const int wave0  = activeLine.wave1 & 7;
     const int wave1  = hasW2 ? (activeLine.wave2 & 7) : wave0;
     const int winType = activeLine.window & 7;
 
+    const int effIdx = mirrorsLine1 ? 0 : activeLineIdx;
+    const juce::ScopedLock sl (processor.getEngineLock());
+    const auto& eng = processor.getEngine();
+    const auto src = eng.getLineSource (effIdx);
+    const auto& wtSlot = eng.getLineWavetable (effIdx);
+    const float wtPos = eng.getWavetablePosition (effIdx);
+    const bool useWt = (src == CZ1Engine::OscSource::Wavetable && wtSlot.valid && wtSlot.numFrames > 0);
+
     constexpr int N = 256;
     for (int i = 0; i < N; ++i)
     {
         const float totalPos = (static_cast<float> (i) / static_cast<float> (N)) * 2.0f * 2048.0f;
         const int cycleIdx   = static_cast<int> (totalPos / 2048.0f) & 1;
-        const int pos        = static_cast<int> (totalPos) & 0x7ff;
+        const float posF     = std::fmod (totalPos, 2048.0f);
+        const int pos        = static_cast<int> (posF) & 0x7ff;
         const int activeWave = (cycleIdx == 0) ? wave0 : wave1;
 
         float phase = 0.0f;
         switch (activeWave)
         {
             case 0: // Sawtooth
-                phase = (pos < pivot)
-                    ? (static_cast<float> (pos) * 1024.0f) / static_cast<float> (pivot)
-                    : 1024.0f + (static_cast<float> (pos - pivot) * 1024.0f) / static_cast<float> (2048 - pivot);
+                phase = (posF < pivotF)
+                    ? (posF * 1024.0f) / pivotF
+                    : 1024.0f + ((posF - pivotF) * 1024.0f) / (2048.0f - pivotF);
                 break;
             case 1: // Square
             {
-                const int p10 = pos & 0x3ff;
-                const int ph10 = (p10 < pivot) ? ((p10 * 1024) / pivot) : 0x3ff;
-                phase = static_cast<float> (ph10 | (pos & 0x400));
+                const float halfOffset = (posF >= 1024.0f) ? 1024.0f : 0.0f;
+                const float p10 = posF - halfOffset;
+                const float ph10 = (p10 < pivotF) ? (p10 * 1024.0f) / pivotF : 1023.0f;
+                phase = halfOffset + ph10;
                 break;
             }
             case 2: // Pulse
-                phase = (pos < pivot * 2) ? (static_cast<float> (pos) * 2048.0f) / static_cast<float> (pivot * 2) : 2047.0f;
+                phase = (posF < pivotF * 2.0f) ? (posF * 2048.0f) / (pivotF * 2.0f) : 2047.0f;
                 break;
             case 4: // Double Sine
-                phase = (pos < pivot)
-                    ? (static_cast<float> (pos) * 2048.0f) / static_cast<float> (pivot)
-                    : (static_cast<float> (pos - pivot) * 2048.0f) / static_cast<float> (2048 - pivot);
+                phase = (posF < pivotF)
+                    ? (posF * 2048.0f) / pivotF
+                    : ((posF - pivotF) * 2048.0f) / (2048.0f - pivotF);
                 break;
             case 5: // Saw-Pulse
-                if (pos < 0x400) phase = static_cast<float> (pos);
-                else if (pos < pivot + 0x400) phase = 1024.0f + (static_cast<float> (pos & 0x3ff) * 1024.0f) / static_cast<float> (pivot);
+                if (posF < 1024.0f) phase = posF;
+                else if (posF < pivotF + 1024.0f) phase = 1024.0f + ((posF - 1024.0f) * 1024.0f) / pivotF;
                 else phase = 2047.0f;
                 break;
             case 6: // Resonance
-                phase = static_cast<float> ((pos + ((pos * ldcw) >> 6)) & 0x7ff);
+                phase = std::fmod (posF * (1.0f + static_cast<float> (ldcw) / 64.0f), 2048.0f);
                 break;
             case 7: // Double Pulse
-                phase = ((pos & 0x3ff) < pivot)
-                    ? (static_cast<float> (pos & 0x3ff) * 1024.0f) / static_cast<float> (pivot)
-                    : 2047.0f;
+            {
+                const float p10 = (posF >= 1024.0f) ? (posF - 1024.0f) : posF;
+                phase = (p10 < pivotF) ? (p10 * 1024.0f) / pivotF : 2047.0f;
                 break;
+            }
             default:
                 phase = 0.0f;
                 break;
         }
 
-        int win = 0;
-        switch (winType)
+        if (useWt)
         {
-            case 0: break;
-            case 1: win = pos; break;
-            case 2:
-                win = (pos & 0x3ff) * 2;
-                if (pos < 0x400) win ^= 0x7fe;
-                break;
-            case 3:
-                if (pos >= 0x400) win = (pos & 0x3ff) * 2;
-                break;
-            case 4:
-                win = (pos < 0x400) ? pos * 2 : 0x7ff;
-                break;
-            default:
-                win = (0x3ff ^ (pos & 0x3ff)) * 2;
-                break;
+            float winNorm = 0.0f;
+            switch (winType)
+            {
+                case 0: break;
+                case 1: winNorm = posF * (1.0f / 2048.0f); break;
+                case 2:
+                    winNorm = (posF < 1024.0f) ? (1.0f - posF * (1.0f / 1024.0f))
+                                               : ((posF - 1024.0f) * (1.0f / 1024.0f));
+                    break;
+                case 3:
+                    if (posF >= 1024.0f) winNorm = (posF - 1024.0f) * (1.0f / 1024.0f);
+                    break;
+                case 4:
+                    winNorm = (posF < 1024.0f) ? (posF * (1.0f / 1024.0f)) : 1.0f;
+                    break;
+                default:
+                {
+                    const float p10 = (posF >= 1024.0f) ? (posF - 1024.0f) : posF;
+                    winNorm = 1.0f - p10 * (1.0f / 1024.0f);
+                    break;
+                }
+            }
+            const float phaseNorm = phase * (1.0f / 2048.0f);
+            float wtSample = wtSlot.sampleInterpolated (phaseNorm, wtPos);
+            if (winNorm > 0.0f)
+                wtSample *= (1.0f - winNorm);
+            pdPreview[static_cast<size_t> (i)] = std::clamp (wtSample, -1.0f, 1.0f);
         }
+        else
+        {
+            int win = 0;
+            switch (winType)
+            {
+                case 0: break;
+                case 1: win = pos; break;
+                case 2:
+                    win = (pos & 0x3ff) * 2;
+                    if (pos < 0x400) win ^= 0x7fe;
+                    break;
+                case 3:
+                    if (pos >= 0x400) win = (pos & 0x3ff) * 2;
+                    break;
+                case 4:
+                    win = (pos < 0x400) ? pos * 2 : 0x7ff;
+                    break;
+                default:
+                    win = (0x3ff ^ (pos & 0x3ff)) * 2;
+                    break;
+            }
 
-        const int phIdx = static_cast<int> (phase) & 0x7ff;
-        const float cosVal = (1.0f - std::cos (juce::MathConstants<float>::twoPi * static_cast<float> (phIdx) / 2047.0f)) * 0.5f;
-        const float windowed = (win != 0) ? cosVal * (static_cast<float> (2048 - win) / 2048.0f) : cosVal;
-        pdPreview[static_cast<size_t> (i)] = windowed * 2.0f - 1.0f;
+            const int phIdx = static_cast<int> (phase) & 0x7ff;
+            const float cosVal = (1.0f - std::cos (juce::MathConstants<float>::twoPi * static_cast<float> (phIdx) / 2047.0f)) * 0.5f;
+            const float windowed = (win != 0) ? cosVal * (static_cast<float> (2048 - win) / 2048.0f) : cosVal;
+            pdPreview[static_cast<size_t> (i)] = windowed * 2.0f - 1.0f;
+        }
     }
 }
 
 void CZ1AudioProcessorEditor::WaveformMonitorComponent::resized()
 {
-    modeToggleBtn.setBounds (getWidth() - 52, 5, 44, 16);
+    lineToggleBtn.setBounds (getWidth() - 102, 4, 46, 16);
+    modeToggleBtn.setBounds (getWidth() - 52,  4, 44, 16);
+
+    // Bottom Wavetable Control Bar (y = 95..145)
+    srcSineBtn.setBounds (13,  99, 72, 19);
+    srcWtBtn.setBounds   (88,  99, 78, 19);
+    loadWavBtn.setBounds (170, 99, 74, 19);
+    wtPosSlider.setBounds (254, 100, 38, 38);
 }
 
 void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g)
@@ -1605,14 +1815,10 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g
     g.drawRoundedRectangle (full.reduced (0.5f), 5.0f, 1.0f);
 
     g.setColour (kColTextPrimary);
-    g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
-    g.drawText ("PHASE DISTORTION WAVEFORM MONITOR", 9, 5, getWidth() - 108, 16, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+    g.drawText ("PHASE DISTORTION WAVEFORM MONITOR", 9, 4, getWidth() - 116, 16, juce::Justification::centredLeft);
 
-    g.setColour (kColCyan.withAlpha (0.85f));
-    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 8.5f, juce::Font::bold));
-    g.drawText ("LINE " + juce::String (activeLineIdx + 1), getWidth() - 98, 5, 42, 16, juce::Justification::centredRight);
-
-    const juce::Rectangle<float> scope (8.0f, 25.0f, static_cast<float> (getWidth() - 16), static_cast<float> (getHeight() - 33));
+    const juce::Rectangle<float> scope (8.0f, 23.0f, static_cast<float> (getWidth() - 16), 68.0f);
     g.setColour (juce::Colour (0xff070d14));
     g.fillRoundedRectangle (scope, 3.0f);
     g.setColour (juce::Colour (0xff1a2433));
@@ -1643,6 +1849,10 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g
             livePeak = std::max (livePeak, std::abs (s - liveMean));
         useLive = (livePeak > 0.002f);
     }
+
+    const int effIdx = mirrorsLine1 ? 0 : activeLineIdx;
+    const bool isWtActive = (lineSources[static_cast<size_t> (effIdx)] == CZ1Engine::OscSource::Wavetable);
+    const juce::Colour traceCol = (!useLive && isWtActive) ? juce::Colour (0xffe879f9) : kColCyan;
 
     const float ampY = scope.getHeight() * 0.44f;
     juce::Path trace;
@@ -1694,14 +1904,71 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g
     fillPath.lineTo (scope.getRight(), midY);
     fillPath.lineTo (scope.getX(), midY);
     fillPath.closeSubPath();
-    g.setColour (kColCyan.withAlpha (0.14f));
+    g.setColour (traceCol.withAlpha (0.14f));
     g.fillPath (fillPath);
 
     // Phosphor glow + core trace
-    g.setColour (kColCyan.withAlpha (0.28f));
-    g.strokePath (trace, juce::PathStrokeType (4.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour (kColCyan);
+    g.setColour (traceCol.withAlpha (0.28f));
+    g.strokePath (trace, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (traceCol);
     g.strokePath (trace, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Bottom Recessed Wavetable Source & Position Bar (y = 95..145)
+    const juce::Rectangle<float> wtBar (8.0f, 95.0f, static_cast<float> (getWidth() - 16), 50.0f);
+    g.setColour (juce::Colour (0xff0a0f17));
+    g.fillRoundedRectangle (wtBar, 3.0f);
+    g.setColour (juce::Colour (0xff1d2738));
+    g.drawRoundedRectangle (wtBar, 3.0f, 1.0f);
+
+    // Vertical divider before POS knob
+    g.setColour (juce::Colour (0xff1c2536));
+    g.drawVerticalLine (249, wtBar.getY() + 5.0f, wtBar.getBottom() - 5.0f);
+
+    // File name + frame count + dual-line source status readout (y = 122..140)
+    const juce::Rectangle<float> infoSlot (13.0f, 122.0f, 231.0f, 18.0f);
+    g.setColour (juce::Colour (0xff060a10));
+    g.fillRoundedRectangle (infoSlot, 2.5f);
+    g.setColour (juce::Colour (0xff1a2333));
+    g.drawRoundedRectangle (infoSlot, 2.5f, 0.8f);
+
+    const int effFrames = lineWtFrames[static_cast<size_t> (effIdx)];
+    juce::String wtText;
+    if (mirrorsLine1)
+        wtText = "1+1' MIRRORS LINE 1";
+    else if (effFrames > 0)
+        wtText = activeWtName.substring (0, 16) + " (" + juce::String (effFrames) + "F)";
+    else
+        wtText = "NO WAV LOADED";
+
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 8.5f, juce::Font::bold));
+    g.setColour (effFrames > 0 ? juce::Colour (0xfff0abfc) : kColTextDim);
+    g.drawText (wtText, 17, 122, 148, 18, juce::Justification::centredLeft, true);
+
+    const juce::String l1Tag = (lineSources[0] == CZ1Engine::OscSource::Wavetable) ? "L1:WT" : "L1:SN";
+    const juce::String l2Tag = (currentLineMode == 2)
+                                   ? "L2=L1"
+                                   : ((lineSources[1] == CZ1Engine::OscSource::Wavetable) ? "L2:WT" : "L2:SN");
+    g.setColour (kColCyan.withAlpha (0.85f));
+    g.drawText (l1Tag + " " + l2Tag, 165, 122, 75, 18, juce::Justification::centredRight);
+
+    // Position knob readout on right side (x = 294..349)
+    g.setFont (juce::FontOptions (8.0f, juce::Font::bold));
+    g.setColour (kColTextMuted);
+    g.drawText ("WT POS", 294, 99, 54, 12, juce::Justification::centredLeft);
+
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::bold));
+    g.setColour (isWtActive ? juce::Colour (0xffe879f9) : kColTextDim);
+    g.drawText (juce::String (activeWtPosition, 2), 294, 111, 54, 14, juce::Justification::centredLeft);
+
+    juce::String frameStr = "---";
+    if (effFrames > 0)
+    {
+        const int curFrame = std::clamp (static_cast<int> (std::round (activeWtPosition * static_cast<float> (effFrames - 1))) + 1, 1, effFrames);
+        frameStr = "F" + juce::String (curFrame) + "/" + juce::String (effFrames);
+    }
+    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 8.0f, juce::Font::plain));
+    g.setColour (kColTextMuted);
+    g.drawText (frameStr, 294, 126, 54, 12, juce::Justification::centredLeft);
 }
 
 // ==============================================================================
@@ -1996,6 +2263,8 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
             syncKeyboardFocusForScreen();
     };
     addAndMakeVisible (envelopeEditor);
+    waveformMonitor.onLineSelectRequested = [this] (int lineIdx) { setEditingLine (lineIdx, true); };
+    waveformMonitor.onStatusFlash = [this] (const juce::String& l1, const juce::String& l2) { showFlash (l1, l2); };
     addAndMakeVisible (waveformMonitor);
 
     // ---- Column 3: PARAMETER Section - Top Switch Bar ----
@@ -2718,7 +2987,7 @@ void CZ1AudioProcessorEditor::syncControlsFromEngine()
 
     // Waveform Monitor context
     const float activeDcwOff = (activeLine == 0 || preset.lineMode == 2) ? dcw1Off : dcw2Off;
-    waveformMonitor.setActiveLineContext (activeLine, line, activeDcwOff);
+    waveformMonitor.setActiveLineContext (activeLine, preset.lineMode, line, activeDcwOff);
 }
 
 // ==============================================================================
@@ -3010,7 +3279,7 @@ bool CZ1AudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 bool CZ1AudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (const auto& f : files)
-        if (f.endsWithIgnoreCase (".syx") || f.endsWithIgnoreCase (".bin"))
+        if (f.endsWithIgnoreCase (".syx") || f.endsWithIgnoreCase (".bin") || f.endsWithIgnoreCase (".wav"))
             return true;
     return false;
 }
@@ -3033,6 +3302,31 @@ void CZ1AudioProcessorEditor::filesDropped (const juce::StringArray& files, int,
                 syncKeyboardFocusForScreen();
                 syncControlsFromEngine();
                 showFlash ("SYSEX LOADED", juce::String (audioProcessor.getEngine().getPresetCount()) + " TONES READY");
+                break;
+            }
+        }
+        else if (f.endsWithIgnoreCase (".wav"))
+        {
+            const juce::File wavFile (f);
+            if (audioProcessor.loadWavetableFile (activeLine, wavFile))
+            {
+                const char* srcParamId = (activeLine == 0) ? "wt1Source" : "wt2Source";
+                if (auto* p = audioProcessor.getVTS().getParameter (srcParamId))
+                    p->setValueNotifyingHost (1.0f);
+                int frames = 0;
+                {
+                    const juce::ScopedLock sl (audioProcessor.getEngineLock());
+                    audioProcessor.getEngine().setLineSource (activeLine, CZ1Engine::OscSource::Wavetable);
+                    frames = audioProcessor.getEngine().getLineWavetable (activeLine).numFrames;
+                }
+                syncControlsFromEngine();
+                showFlash ("L" + juce::String (activeLine + 1) + " WT LOADED",
+                           wavFile.getFileNameWithoutExtension().toUpperCase().substring (0, 10) + " " + juce::String (frames) + "F");
+                break;
+            }
+            else
+            {
+                showFlash ("WAV LOAD ERROR", "INVALID WAV FILE");
                 break;
             }
         }
@@ -3092,17 +3386,19 @@ void CZ1AudioProcessorEditor::timerCallback()
 
     CZ1Engine::EffectSettings curEff;
     PresetLine curLineCopy;
+    int curLineMode = 0;
     float dcwOff = 0.0f;
     {
         const juce::ScopedLock sl (audioProcessor.getEngineLock());
         const auto& eng = audioProcessor.getEngine();
         curEff = eng.getEffectSettings();
         const auto& p = eng.getCurrentPresetDef();
+        curLineMode = p.lineMode;
         curLineCopy = p.lines[activeLine];
         dcwOff = (activeLine == 0 || p.lineMode == 2) ? eng.getDcw1DepthOffset() : eng.getDcw2DepthOffset();
     }
 
-    waveformMonitor.setActiveLineContext (activeLine, curLineCopy, dcwOff);
+    waveformMonitor.setActiveLineContext (activeLine, curLineMode, curLineCopy, dcwOff);
     waveformMonitor.tick();
 
     if (!pitchBendSlider.isMouseButtonDown() && std::abs (pitchBendSlider.getValue() - curEff.pitchBend) > 0.002)
@@ -3575,7 +3871,7 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (kColCyan);
         g.drawRoundedRectangle (12.0f, 12.0f, static_cast<float> (getWidth() - 24), static_cast<float> (getHeight() - 24), 8.0f, 2.5f);
         g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-        g.drawText ("DROP CASIO CZ .SYX / .BIN FILE HERE", 0, getHeight() / 2 - 20, getWidth(), 32, juce::Justification::centred);
+        g.drawText ("DROP .SYX / .BIN BANK OR .WAV WAVETABLE", 0, getHeight() / 2 - 20, getWidth(), 32, juce::Justification::centred);
     }
 }
 
@@ -3610,8 +3906,8 @@ void CZ1AudioProcessorEditor::resized()
     lcdNextBtn.setBounds (455, 171, 60, 18);
     lcdHomeBtn.setBounds (520, 171, 50, 18);
 
-    envelopeEditor.setBounds  (220, 202, 360, 232);
-    waveformMonitor.setBounds (220, 442, 360, 124);
+    envelopeEditor.setBounds  (220, 202, 360, 206);
+    waveformMonitor.setBounds (220, 414, 360, 152);
 
     // Column 3: PARAMETER Header & Top Hardware Switch Bar
     lineFocusBtns[0].setBounds (712, 88, 62, 22);

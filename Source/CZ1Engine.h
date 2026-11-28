@@ -28,6 +28,32 @@ public:
     static constexpr unsigned ENV_DCW_SHIFT = 16;
     static constexpr unsigned ENV_DCO_SHIFT = 11;
 
+    static constexpr int WAVETABLE_FRAME_SIZE = 2048;
+    static constexpr int WAVETABLE_MAX_FRAMES = 256;
+
+    enum class OscSource : int
+    {
+        InternalSine = 0,
+        Wavetable = 1
+    };
+
+    struct WavetableSlot
+    {
+        std::vector<float> samples; // numFrames * WAVETABLE_FRAME_SIZE mono samples in [-1.0, 1.0]
+        int numFrames = 0;
+        std::string name = "No WAV Loaded";
+        bool valid = false;
+
+        float sampleInterpolated(float phaseNorm0to1, float position0to1) const noexcept;
+    };
+
+    struct WavetableRenderContext
+    {
+        bool enabled = false;
+        const WavetableSlot* slot = nullptr;
+        float position = 0.0f;
+    };
+
     struct Envelope
     {
         uint8_t  direction = 0; // 0 = up, 1 = down
@@ -116,8 +142,8 @@ public:
 
         void reset();
         void writeReg(uint8_t reg, uint16_t val);
-        int16_t renderVoiceSample(int vnum, const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcwOffset = 0.0f);
-        float renderChipSample(const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcw1Offset = 0.0f, float dcw2Offset = 0.0f);
+        int16_t renderVoiceSample(int vnum, const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcwOffset = 0.0f, const WavetableRenderContext* wtCtx = nullptr);
+        float renderChipSample(const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcw1Offset = 0.0f, float dcw2Offset = 0.0f, const WavetableRenderContext* wtCtx1 = nullptr, const WavetableRenderContext* wtCtx2 = nullptr);
         void updatePitchStep(int vnum, const uint32_t* pitchTable, const uint16_t* pitchFine);
     };
 
@@ -215,6 +241,15 @@ public:
     float getDcw1DepthOffset() const { return dcw1DepthOffset; }
     void setDcw2DepthOffset(float offset) { dcw2DepthOffset = std::clamp(offset, -1.0f, 1.0f); }
     float getDcw2DepthOffset() const { return dcw2DepthOffset; }
+
+    // Per-line Oscillator Source & External Wavetable controls (independent for Line 1 [0] & Line 2 [1])
+    void setLineSource(int lineIndex, OscSource source);
+    OscSource getLineSource(int lineIndex) const;
+    void setLineWavetable(int lineIndex, std::vector<float>&& monoSamples, int numFrames, const std::string& name);
+    void clearLineWavetable(int lineIndex);
+    const WavetableSlot& getLineWavetable(int lineIndex) const;
+    void setWavetablePosition(int lineIndex, float pos0to1);
+    float getWavetablePosition(int lineIndex) const;
 
     int getActiveVoiceCount() const;
 
@@ -316,4 +351,9 @@ private:
     float dcw2DepthOffset = 0.0f;
     float smoothedDcw1DepthOffset = 0.0f;
     float smoothedDcw2DepthOffset = 0.0f;
+
+    std::array<WavetableSlot, 2> wavetables;
+    std::array<OscSource, 2> lineSources = { OscSource::InternalSine, OscSource::InternalSine };
+    std::array<float, 2> wtPositions = { 0.0f, 0.0f };
+    std::array<float, 2> smoothedWtPositions = { 0.0f, 0.0f };
 };

@@ -52,6 +52,10 @@ public:
     bool saveSyxBankToFile (const juce::File& file);
     void resetInitBank();
 
+    bool loadWavetableFile (int lineIndex, const juce::File& file);
+    void clearWavetable (int lineIndex);
+    juce::String getWavetableFilePath (int lineIndex) const;
+
     CZ1Engine& getEngine() { return engine; }
     juce::CriticalSection& getEngineLock() { return engineLock; }
     void notifyLiveEdit() { engine.updateCurrentPresetLive(); }
@@ -72,12 +76,18 @@ private:
     juce::CriticalSection engineLock;
 
     juce::AudioProcessorValueTreeState parameters;
+    juce::AudioFormatManager formatManager;
+    std::array<juce::String, 2> wtFilePaths;
 
     std::atomic<float>* volumeParam = nullptr;
     std::atomic<float>* chorusParam = nullptr;
     std::atomic<float>* chorusDepthParam = nullptr;
     std::atomic<float>* dcw1DepthOffsetParam = nullptr;
     std::atomic<float>* dcw2DepthOffsetParam = nullptr;
+    std::atomic<float>* wt1SourceParam = nullptr;
+    std::atomic<float>* wt2SourceParam = nullptr;
+    std::atomic<float>* wt1PositionParam = nullptr;
+    std::atomic<float>* wt2PositionParam = nullptr;
     std::atomic<uint64_t> stateRevision { 0 };
 
     std::array<float, kScopeBufferSize> scopeBuffer {};

@@ -216,6 +216,30 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f),
         0.0f));
 
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"wt1Source", 1},
+        "Line 1 Osc Source",
+        juce::StringArray{"Internal (Sine)", "Wavetable"},
+        0));
+
+    params.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{"wt2Source", 1},
+        "Line 2 Osc Source",
+        juce::StringArray{"Internal (Sine)", "Wavetable"},
+        0));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"wt1Position", 1},
+        "Line 1 Wavetable Position",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
+        0.0f));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"wt2Position", 1},
+        "Line 2 Wavetable Position",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
+        0.0f));
+
     return { params.begin(), params.end() };
 }
 
@@ -234,11 +258,17 @@ CZ1AudioProcessor::CZ1AudioProcessor()
      : parameters (*this, nullptr, juce::Identifier ("CZ1Params"), createParameterLayout())
 #endif
 {
+    formatManager.registerBasicFormats();
+
     volumeParam          = parameters.getRawParameterValue ("volume");
     chorusParam          = parameters.getRawParameterValue ("chorus");
     chorusDepthParam     = parameters.getRawParameterValue ("chorusDepth");
     dcw1DepthOffsetParam = parameters.getRawParameterValue ("dcw1DepthOffset");
     dcw2DepthOffsetParam = parameters.getRawParameterValue ("dcw2DepthOffset");
+    wt1SourceParam       = parameters.getRawParameterValue ("wt1Source");
+    wt2SourceParam       = parameters.getRawParameterValue ("wt2Source");
+    wt1PositionParam     = parameters.getRawParameterValue ("wt1Position");
+    wt2PositionParam     = parameters.getRawParameterValue ("wt2Position");
 }
 
 CZ1AudioProcessor::~CZ1AudioProcessor()
@@ -380,6 +410,14 @@ void CZ1AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.setDcw1DepthOffset (dcw1DepthOffsetParam->load());
     if (dcw2DepthOffsetParam != nullptr)
         engine.setDcw2DepthOffset (dcw2DepthOffsetParam->load());
+    if (wt1SourceParam != nullptr)
+        engine.setLineSource (0, wt1SourceParam->load() > 0.5f ? CZ1Engine::OscSource::Wavetable : CZ1Engine::OscSource::InternalSine);
+    if (wt2SourceParam != nullptr)
+        engine.setLineSource (1, wt2SourceParam->load() > 0.5f ? CZ1Engine::OscSource::Wavetable : CZ1Engine::OscSource::InternalSine);
+    if (wt1PositionParam != nullptr)
+        engine.setWavetablePosition (0, wt1PositionParam->load());
+    if (wt2PositionParam != nullptr)
+        engine.setWavetablePosition (1, wt2PositionParam->load());
 
     const float masterVol = (volumeParam != nullptr) ? volumeParam->load() : 0.85f;
 
@@ -545,6 +583,15 @@ void CZ1AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     root->setAttribute ("chorusDepth", static_cast<double> (curChorusDepth));
     root->setAttribute ("dcw1DepthOffset", static_cast<double> (curDcw1Offset));
     root->setAttribute ("dcw2DepthOffset", static_cast<double> (curDcw2Offset));
+
+    // Wavetable source, position & file paths for Line 1 and Line 2
+    auto* wtEl = root->createNewChildElement ("Wavetables");
+    wtEl->setAttribute ("wt1Source", static_cast<int> (engine.getLineSource (0)));
+    wtEl->setAttribute ("wt2Source", static_cast<int> (engine.getLineSource (1)));
+    wtEl->setAttribute ("wt1Position", static_cast<double> (engine.getWavetablePosition (0)));
+    wtEl->setAttribute ("wt2Position", static_cast<double> (engine.getWavetablePosition (1)));
+    wtEl->setAttribute ("wt1FilePath", wtFilePaths[0]);
+    wtEl->setAttribute ("wt2FilePath", wtFilePaths[1]);
 
     // 2. EFFECT SECTION & OVERALL ON/OFF switches
     const auto& eff = engine.getEffectSettings();
@@ -755,6 +802,35 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         {
             deserializeCurrentPatch (patchEl, engine);
         }
+
+        // Sync Wavetable source & position parameters from APVTS
+        if (wt1SourceParam != nullptr)
+            engine.setLineSource (0, wt1SourceParam->load() > 0.5f ? CZ1Engine::OscSource::Wavetable : CZ1Engine::OscSource::InternalSine);
+        if (wt2SourceParam != nullptr)
+            engine.setLineSource (1, wt2SourceParam->load() > 0.5f ? CZ1Engine::OscSource::Wavetable : CZ1Engine::OscSource::InternalSine);
+        if (wt1PositionParam != nullptr)
+            engine.setWavetablePosition (0, wt1PositionParam->load());
+        if (wt2PositionParam != nullptr)
+            engine.setWavetablePosition (1, wt2PositionParam->load());
+    }
+
+    // 5. Restore External Wavetable WAV files (outside engineLock so disk I/O never blocks audio thread)
+    if (const auto* wtEl = xmlState->getChildByName ("Wavetables"))
+    {
+        const juce::String p1 = wtEl->getStringAttribute ("wt1FilePath");
+        const juce::String p2 = wtEl->getStringAttribute ("wt2FilePath");
+        if (p1.isNotEmpty())
+        {
+            const juce::File f1 (p1);
+            if (f1.existsAsFile())
+                loadWavetableFile (0, f1);
+        }
+        if (p2.isNotEmpty())
+        {
+            const juce::File f2 (p2);
+            if (f2.existsAsFile())
+                loadWavetableFile (1, f2);
+        }
     }
 
     ++stateRevision;
@@ -827,6 +903,98 @@ void CZ1AudioProcessor::resetInitBank()
     details.parameterInfoChanged = true;
     details.nonParameterStateChanged = true;
     updateHostDisplay (details);
+}
+
+bool CZ1AudioProcessor::loadWavetableFile (int lineIndex, const juce::File& file)
+{
+    const int safeLine = std::clamp (lineIndex, 0, 1);
+    if (!file.existsAsFile())
+        return false;
+
+    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->numChannels == 0)
+        return false;
+
+    constexpr int frameSize = CZ1Engine::WAVETABLE_FRAME_SIZE;
+    constexpr int maxFrames = CZ1Engine::WAVETABLE_MAX_FRAMES;
+    constexpr int maxTotalSamples = frameSize * maxFrames;
+
+    const int readSamples = static_cast<int> (std::min<juce::int64> (reader->lengthInSamples, maxTotalSamples));
+    const int numChannels = static_cast<int> (reader->numChannels);
+    juce::AudioBuffer<float> tempBuffer (numChannels, readSamples);
+
+    if (!reader->read (&tempBuffer, 0, readSamples, 0, true, numChannels > 1))
+        return false;
+
+    // Mix down to mono (or copy single mono channel directly)
+    std::vector<float> rawMono (static_cast<size_t> (readSamples), 0.0f);
+    if (numChannels == 1)
+    {
+        const float* ch0 = tempBuffer.getReadPointer (0);
+        for (int i = 0; i < readSamples; ++i)
+            rawMono[static_cast<size_t> (i)] = std::clamp (ch0[i], -1.0f, 1.0f);
+    }
+    else
+    {
+        const float invCh = 1.0f / static_cast<float> (numChannels);
+        for (int i = 0; i < readSamples; ++i)
+        {
+            float sum = 0.0f;
+            for (int c = 0; c < numChannels; ++c)
+                sum += tempBuffer.getSample (c, i);
+            rawMono[static_cast<size_t> (i)] = std::clamp (sum * invCh, -1.0f, 1.0f);
+        }
+    }
+
+    int numFrames = 0;
+    std::vector<float> alignedSamples;
+
+    if (readSamples >= frameSize)
+    {
+        numFrames = std::clamp (readSamples / frameSize, 1, maxFrames);
+        const size_t totalAligned = static_cast<size_t> (numFrames) * static_cast<size_t> (frameSize);
+        alignedSamples.assign (rawMono.begin(), rawMono.begin() + static_cast<std::ptrdiff_t> (totalAligned));
+    }
+    else
+    {
+        // Resample single-cycle WAV shorter than 2048 samples into 1 exact 2048-sample frame
+        numFrames = 1;
+        alignedSamples.resize (static_cast<size_t> (frameSize), 0.0f);
+        for (int i = 0; i < frameSize; ++i)
+        {
+            const float srcPos = (static_cast<float> (i) / static_cast<float> (frameSize)) * static_cast<float> (readSamples);
+            const int i0 = static_cast<int> (srcPos) % readSamples;
+            const int i1 = (i0 + 1) % readSamples;
+            const float frac = srcPos - std::floor (srcPos);
+            alignedSamples[static_cast<size_t> (i)] = rawMono[static_cast<size_t> (i0)] + frac * (rawMono[static_cast<size_t> (i1)] - rawMono[static_cast<size_t> (i0)]);
+        }
+    }
+
+    {
+        const juce::ScopedLock sl (engineLock);
+        engine.setLineWavetable (safeLine, std::move (alignedSamples), numFrames, file.getFileName().toStdString());
+        wtFilePaths[static_cast<size_t> (safeLine)] = file.getFullPathName();
+    }
+
+    ++stateRevision;
+    return true;
+}
+
+void CZ1AudioProcessor::clearWavetable (int lineIndex)
+{
+    const int safeLine = std::clamp (lineIndex, 0, 1);
+    {
+        const juce::ScopedLock sl (engineLock);
+        engine.clearLineWavetable (safeLine);
+        wtFilePaths[static_cast<size_t> (safeLine)].clear();
+    }
+    ++stateRevision;
+}
+
+juce::String CZ1AudioProcessor::getWavetableFilePath (int lineIndex) const
+{
+    const int safeLine = std::clamp (lineIndex, 0, 1);
+    return wtFilePaths[static_cast<size_t> (safeLine)];
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

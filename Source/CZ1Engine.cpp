@@ -17,6 +17,36 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+float CZ1Engine::WavetableSlot::sampleInterpolated(float phaseNorm0to1, float position0to1) const noexcept
+{
+    if (!valid || numFrames <= 0 || samples.size() < static_cast<size_t>(WAVETABLE_FRAME_SIZE))
+        return 0.0f;
+
+    float wrapped = phaseNorm0to1 - std::floor(phaseNorm0to1);
+    if (wrapped < 0.0f) wrapped += 1.0f;
+
+    const float wtIdx = wrapped * static_cast<float>(WAVETABLE_FRAME_SIZE);
+    const int idx0 = static_cast<int>(wtIdx) & (WAVETABLE_FRAME_SIZE - 1);
+    const int idx1 = (idx0 + 1) & (WAVETABLE_FRAME_SIZE - 1);
+    const float sFrac = wtIdx - std::floor(wtIdx);
+
+    const float clampedPos = std::clamp(position0to1, 0.0f, 1.0f);
+    const float framePos = clampedPos * static_cast<float>(numFrames - 1);
+    const int f0 = std::clamp(static_cast<int>(std::floor(framePos)), 0, numFrames - 1);
+    const int f1 = std::min(f0 + 1, numFrames - 1);
+    const float fFrac = framePos - static_cast<float>(f0);
+
+    const float* frameA = samples.data() + static_cast<size_t>(f0) * static_cast<size_t>(WAVETABLE_FRAME_SIZE);
+    const float sA = frameA[idx0] + sFrac * (frameA[idx1] - frameA[idx0]);
+
+    if (f1 == f0 || fFrac <= 0.0f)
+        return sA;
+
+    const float* frameB = samples.data() + static_cast<size_t>(f1) * static_cast<size_t>(WAVETABLE_FRAME_SIZE);
+    const float sB = frameB[idx0] + sFrac * (frameB[idx1] - frameB[idx0]);
+    return sA + fFrac * (sB - sA);
+}
+
 void CZ1Engine::Envelope::update()
 {
     if (current != target)
@@ -158,7 +188,7 @@ void CZ1Engine::Upd933Chip::updatePitchStep(int vnum, const uint32_t* pitchTable
     voice.dcwLimit = static_cast<uint16_t>(0x400 - std::min(0x400U, (step >> (PITCH_SHIFT - 2))));
 }
 
-int16_t CZ1Engine::Upd933Chip::renderVoiceSample(int vnum, const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcwOffset)
+int16_t CZ1Engine::Upd933Chip::renderVoiceSample(int vnum, const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcwOffset, const WavetableRenderContext* wtCtx)
 {
     Voice& voice = voices[vnum];
     int16_t sample = 0;
@@ -178,89 +208,185 @@ int16_t CZ1Engine::Upd933Chip::renderVoiceSample(int vnum, const uint16_t* cosin
 
     const uint16_t ldcw = std::min(modulatedDcw, voice.dcwLimit);
     const uint16_t pivot = (0x400 > ldcw) ? (0x400 - ldcw) : 1;
-    uint16_t phase = 0;
-    uint16_t window = 0;
-
-    // Apply transfer function (Phase Distortion)
-    switch (voice.wave[wave] & 7)
-    {
-    case 0: // Sawtooth
-        if (pos < pivot)
-            phase = static_cast<uint16_t>(pos * 0x400 / pivot);
-        else
-            phase = static_cast<uint16_t>(0x400 + (pos - pivot) * 0x400 / (0x800 - pivot));
-        break;
-    case 1: // Square
-        if ((pos & 0x3ff) < pivot)
-            phase = static_cast<uint16_t>((pos & 0x3ff) * 0x400 / pivot);
-        else
-            phase = 0x3ff;
-        phase |= (pos & 0x400);
-        break;
-    case 2: // Pulse
-        if (pos < pivot * 2)
-            phase = static_cast<uint16_t>(pos * 0x800 / (pivot * 2));
-        else
-            phase = 0x7ff;
-        break;
-    case 3: // Silent
-        break;
-    case 4: // Double sine
-        if (pos < pivot)
-            phase = static_cast<uint16_t>(pos * 0x800 / pivot);
-        else
-            phase = static_cast<uint16_t>((pos - pivot) * 0x800 / (0x800 - pivot));
-        break;
-    case 5: // Saw pulse (Default CZ-1 wave)
-        if (pos < 0x400)
-            phase = pos;
-        else if (pos < (pivot + 0x400))
-            phase = static_cast<uint16_t>(0x400 + (pos & 0x3ff) * 0x400 / pivot);
-        else
-            phase = 0x7ff;
-        break;
-    case 6: // Resonance
-        phase = (pos + ((pos * ldcw) >> 6)) & 0x7ff;
-        break;
-    case 7: // Double pulse
-        if ((pos & 0x3ff) < pivot)
-            phase = static_cast<uint16_t>((pos & 0x3ff) * 0x400 / pivot);
-        else
-            phase = 0x7ff;
-        break;
-    }
-
-    // Apply window function
-    switch (voice.window & 7)
-    {
-    case 0: // None
-        break;
-    case 1: // Sawtooth
-        window = pos;
-        break;
-    case 2: // Triangle
-        window = static_cast<uint16_t>((pos & 0x3ff) * 2);
-        if (pos < 0x400) window ^= 0x7fe;
-        break;
-    case 3: // Trapezoid
-        if (pos >= 0x400) window = static_cast<uint16_t>((pos & 0x3ff) * 2);
-        break;
-    case 4: // Pulse
-        if (pos < 0x400) window = static_cast<uint16_t>(pos * 2);
-        else window = 0x7ff;
-        break;
-    default: // Double saw
-        window = static_cast<uint16_t>((0x3ff ^ (pos & 0x3ff)) * 2);
-        break;
-    }
-
-    sample = cosine[phase & 0x7ff];
-    if (window)
-        sample = static_cast<int16_t>((static_cast<int32_t>(sample) * (0x800 - window)) / 0x800);
 
     const uint16_t volume = dca[vnum].current >> ENV_DCA_SHIFT;
     const uint16_t volGain = (volume < 0x200) ? volumeTable[volume] : volumeTable[0x1ff];
-    sample = static_cast<int16_t>(((static_cast<int32_t>(sample) * volGain) >> VOLUME_SHIFT) - (volGain / 2));
+
+    const bool useWavetable = (wtCtx != nullptr && wtCtx->enabled && wtCtx->slot != nullptr && wtCtx->slot->valid);
+    if (useWavetable)
+    {
+        // High-precision floating-point phase in [0.0, 2048.0) preserving all 20 fractional bits
+        const uint32_t posMask = (1U << (PITCH_SHIFT + 11)) - 1U;
+        const float posF = static_cast<float>(voice.position & posMask) * (1.0f / static_cast<float>(1U << PITCH_SHIFT));
+        const float pivotF = static_cast<float>(pivot);
+        float phaseF = 0.0f;
+        const uint8_t activeWave = voice.wave[wave] & 7;
+
+        switch (activeWave)
+        {
+        case 0: // Sawtooth
+            if (posF < pivotF)
+                phaseF = (posF * 1024.0f) / pivotF;
+            else
+                phaseF = 1024.0f + ((posF - pivotF) * 1024.0f) / (2048.0f - pivotF);
+            break;
+        case 1: // Square
+        {
+            const float p10 = (posF >= 1024.0f) ? (posF - 1024.0f) : posF;
+            const float ph10 = (p10 < pivotF) ? ((p10 * 1024.0f) / pivotF) : 1024.0f;
+            phaseF = ph10 + ((posF >= 1024.0f) ? 1024.0f : 0.0f);
+            break;
+        }
+        case 2: // Pulse
+        {
+            const float p2 = pivotF * 2.0f;
+            phaseF = (posF < p2) ? ((posF * 2048.0f) / p2) : 0.0f;
+            break;
+        }
+        case 3: // Silent
+            phaseF = 0.0f;
+            break;
+        case 4: // Double sine
+            if (posF < pivotF)
+                phaseF = (posF * 2048.0f) / pivotF;
+            else
+                phaseF = ((posF - pivotF) * 2048.0f) / (2048.0f - pivotF);
+            break;
+        case 5: // Saw pulse
+            if (posF < 1024.0f)
+                phaseF = posF;
+            else if (posF < pivotF + 1024.0f)
+                phaseF = 1024.0f + ((posF - 1024.0f) * 1024.0f) / pivotF;
+            else
+                phaseF = 0.0f;
+            break;
+        case 6: // Resonance
+            phaseF = std::fmod(posF * (1.0f + static_cast<float>(ldcw) / 64.0f), 2048.0f);
+            break;
+        case 7: // Double pulse
+        {
+            const float p10 = (posF >= 1024.0f) ? (posF - 1024.0f) : posF;
+            phaseF = (p10 < pivotF) ? ((p10 * 1024.0f) / pivotF) : 0.0f;
+            break;
+        }
+        }
+
+        // Normalized distorted phase (0.0..1.0) -> Wavetable lookup (phaseNorm * 2048.0) with linear + frame interpolation
+        const float phaseNorm = phaseF * (1.0f / 2048.0f);
+        float wtSample = (activeWave == 3) ? 0.0f : wtCtx->slot->sampleInterpolated(phaseNorm, wtCtx->position);
+
+        // Apply CZ window function smoothly for Resonance I / II / III
+        float winNorm = 0.0f;
+        switch (voice.window & 7)
+        {
+        case 0: break; // None
+        case 1: winNorm = posF * (1.0f / 2048.0f); break; // Sawtooth
+        case 2: // Triangle
+            winNorm = (posF < 1024.0f) ? (1.0f - posF * (1.0f / 1024.0f)) : ((posF - 1024.0f) * (1.0f / 1024.0f));
+            break;
+        case 3: // Trapezoid
+            if (posF >= 1024.0f)
+                winNorm = (posF - 1024.0f) * (1.0f / 1024.0f);
+            break;
+        case 4: // Pulse
+            winNorm = (posF < 1024.0f) ? (posF * (1.0f / 1024.0f)) : 1.0f;
+            break;
+        default: // Double saw
+        {
+            const float p10 = (posF >= 1024.0f) ? (posF - 1024.0f) : posF;
+            winNorm = 1.0f - p10 * (1.0f / 1024.0f);
+            break;
+        }
+        }
+        if (winNorm > 0.0f)
+            wtSample *= (1.0f - winNorm);
+
+        sample = static_cast<int16_t>(std::clamp(static_cast<int32_t>(std::round(wtSample * (static_cast<float>(volGain) * 0.5f))), -32768, 32767));
+    }
+    else
+    {
+        uint16_t phase = 0;
+        uint16_t window = 0;
+
+        // Apply transfer function (Phase Distortion)
+        switch (voice.wave[wave] & 7)
+        {
+        case 0: // Sawtooth
+            if (pos < pivot)
+                phase = static_cast<uint16_t>(pos * 0x400 / pivot);
+            else
+                phase = static_cast<uint16_t>(0x400 + (pos - pivot) * 0x400 / (0x800 - pivot));
+            break;
+        case 1: // Square
+            if ((pos & 0x3ff) < pivot)
+                phase = static_cast<uint16_t>((pos & 0x3ff) * 0x400 / pivot);
+            else
+                phase = 0x3ff;
+            phase |= (pos & 0x400);
+            break;
+        case 2: // Pulse
+            if (pos < pivot * 2)
+                phase = static_cast<uint16_t>(pos * 0x800 / (pivot * 2));
+            else
+                phase = 0x7ff;
+            break;
+        case 3: // Silent
+            break;
+        case 4: // Double sine
+            if (pos < pivot)
+                phase = static_cast<uint16_t>(pos * 0x800 / pivot);
+            else
+                phase = static_cast<uint16_t>((pos - pivot) * 0x800 / (0x800 - pivot));
+            break;
+        case 5: // Saw pulse (Default CZ-1 wave)
+            if (pos < 0x400)
+                phase = pos;
+            else if (pos < (pivot + 0x400))
+                phase = static_cast<uint16_t>(0x400 + (pos & 0x3ff) * 0x400 / pivot);
+            else
+                phase = 0x7ff;
+            break;
+        case 6: // Resonance
+            phase = (pos + ((pos * ldcw) >> 6)) & 0x7ff;
+            break;
+        case 7: // Double pulse
+            if ((pos & 0x3ff) < pivot)
+                phase = static_cast<uint16_t>((pos & 0x3ff) * 0x400 / pivot);
+            else
+                phase = 0x7ff;
+            break;
+        }
+
+        // Apply window function
+        switch (voice.window & 7)
+        {
+        case 0: // None
+            break;
+        case 1: // Sawtooth
+            window = pos;
+            break;
+        case 2: // Triangle
+            window = static_cast<uint16_t>((pos & 0x3ff) * 2);
+            if (pos < 0x400) window ^= 0x7fe;
+            break;
+        case 3: // Trapezoid
+            if (pos >= 0x400) window = static_cast<uint16_t>((pos & 0x3ff) * 2);
+            break;
+        case 4: // Pulse
+            if (pos < 0x400) window = static_cast<uint16_t>(pos * 2);
+            else window = 0x7ff;
+            break;
+        default: // Double saw
+            window = static_cast<uint16_t>((0x3ff ^ (pos & 0x3ff)) * 2);
+            break;
+        }
+
+        sample = cosine[phase & 0x7ff];
+        if (window)
+            sample = static_cast<int16_t>((static_cast<int32_t>(sample) * (0x800 - window)) / 0x800);
+
+        sample = static_cast<int16_t>(((static_cast<int32_t>(sample) * volGain) >> VOLUME_SHIFT) - (volGain / 2));
+    }
 
     if (voice.ringMod)
         sample = static_cast<int16_t>((static_cast<int32_t>(sample) * lastSample) / 0x1000);
@@ -303,15 +429,17 @@ int16_t CZ1Engine::Upd933Chip::renderVoiceSample(int vnum, const uint16_t* cosin
     return sample;
 }
 
-float CZ1Engine::Upd933Chip::renderChipSample(const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcw1Offset, float dcw2Offset)
+float CZ1Engine::Upd933Chip::renderChipSample(const uint16_t* cosine, const uint16_t* volumeTable, const uint32_t* pitchTable, const uint16_t* pitchFine, float dcw1Offset, float dcw2Offset, const WavetableRenderContext* wtCtx1, const WavetableRenderContext* wtCtx2)
 {
     int32_t total = 0;
     static const int voiceMap[] = {5, 0, 7, 2, 1, 4, 3, 6};
     for (int v : voiceMap)
     {
         // Odd voices (7, 1, 3, 5) are Line 1; even voices (2, 4, 6, 0) are Line 2
-        const float dcwOffset = (v & 1) ? dcw1Offset : dcw2Offset;
-        total += renderVoiceSample(v, cosine, volumeTable, pitchTable, pitchFine, dcwOffset);
+        const bool isLine1 = (v & 1) != 0;
+        const float dcwOffset = isLine1 ? dcw1Offset : dcw2Offset;
+        const WavetableRenderContext* wtCtx = isLine1 ? wtCtx1 : wtCtx2;
+        total += renderVoiceSample(v, cosine, volumeTable, pitchTable, pitchFine, dcwOffset, wtCtx);
     }
     sampleCount++;
     return static_cast<float>(total) / 32768.0f;
@@ -405,6 +533,8 @@ void CZ1Engine::reset()
     smoothedAtGain = 1.0f;
     smoothedDcw1DepthOffset = dcw1DepthOffset;
     smoothedDcw2DepthOffset = dcw2DepthOffset;
+    smoothedWtPositions[0] = wtPositions[0];
+    smoothedWtPositions[1] = wtPositions[1];
     sustainPedal = false;
 
     for (auto& buf : bbdBuffers)
@@ -1688,11 +1818,34 @@ void CZ1Engine::renderNativeSample(float& outLeft, float& outRight)
     else
         smoothedDcw2DepthOffset += (dcw2DepthOffset - smoothedDcw2DepthOffset) * kDcwSmoothAlpha;
 
-    const float effDcw1Offset = smoothedDcw1DepthOffset;
-    const float effDcw2Offset = (getCurrentPresetDef().lineMode == 2) ? smoothedDcw1DepthOffset : smoothedDcw2DepthOffset;
+    // Smooth Wavetable Frame Positions (~5ms time constant at 40 kHz) to prevent zipper noise
+    constexpr float kWtSmoothAlpha = 0.005f;
+    for (int l = 0; l < 2; ++l)
+    {
+        if (std::abs(wtPositions[static_cast<size_t>(l)] - smoothedWtPositions[static_cast<size_t>(l)]) < 1e-6f)
+            smoothedWtPositions[static_cast<size_t>(l)] = wtPositions[static_cast<size_t>(l)];
+        else
+            smoothedWtPositions[static_cast<size_t>(l)] += (wtPositions[static_cast<size_t>(l)] - smoothedWtPositions[static_cast<size_t>(l)]) * kWtSmoothAlpha;
+    }
 
-    const float f0 = chip0.renderChipSample(cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, effDcw2Offset);
-    const float f1 = chip1.renderChipSample(cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, effDcw2Offset);
+    const bool mirrorLine1 = (getCurrentPresetDef().lineMode == 2);
+    const float effDcw1Offset = smoothedDcw1DepthOffset;
+    const float effDcw2Offset = mirrorLine1 ? smoothedDcw1DepthOffset : smoothedDcw2DepthOffset;
+
+    const WavetableRenderContext wtCtx1 {
+        lineSources[0] == OscSource::Wavetable && wavetables[0].valid,
+        &wavetables[0],
+        smoothedWtPositions[0]
+    };
+    const int l2Idx = mirrorLine1 ? 0 : 1;
+    const WavetableRenderContext wtCtx2 {
+        lineSources[static_cast<size_t>(l2Idx)] == OscSource::Wavetable && wavetables[static_cast<size_t>(l2Idx)].valid,
+        &wavetables[static_cast<size_t>(l2Idx)],
+        smoothedWtPositions[static_cast<size_t>(l2Idx)]
+    };
+
+    const float f0 = chip0.renderChipSample(cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, effDcw2Offset, &wtCtx1, &wtCtx2);
+    const float f1 = chip1.renderChipSample(cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, effDcw2Offset, &wtCtx1, &wtCtx2);
 
     const float mono = f0 + f1;
 
@@ -1879,5 +2032,66 @@ const char* CZ1Engine::getLineModeName(int8_t lineMode)
         default: return "LINE 1";
     }
 }
+
+void CZ1Engine::setLineSource(int lineIndex, OscSource source)
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    lineSources[idx] = source;
+}
+
+CZ1Engine::OscSource CZ1Engine::getLineSource(int lineIndex) const
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    return lineSources[idx];
+}
+
+void CZ1Engine::setLineWavetable(int lineIndex, std::vector<float>&& monoSamples, int numFrames, const std::string& name)
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    auto& slot = wavetables[idx];
+    const int clampedFrames = std::clamp(numFrames, 0, WAVETABLE_MAX_FRAMES);
+    const size_t expectedSamples = static_cast<size_t>(clampedFrames) * static_cast<size_t>(WAVETABLE_FRAME_SIZE);
+    if (clampedFrames > 0 && monoSamples.size() >= expectedSamples)
+    {
+        monoSamples.resize(expectedSamples);
+        slot.samples = std::move(monoSamples);
+        slot.numFrames = clampedFrames;
+        slot.name = name.empty() ? "Wavetable.wav" : name;
+        slot.valid = true;
+    }
+    else
+    {
+        clearLineWavetable(lineIndex);
+    }
+}
+
+void CZ1Engine::clearLineWavetable(int lineIndex)
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    auto& slot = wavetables[idx];
+    slot.samples.clear();
+    slot.numFrames = 0;
+    slot.name = "No WAV Loaded";
+    slot.valid = false;
+}
+
+const CZ1Engine::WavetableSlot& CZ1Engine::getLineWavetable(int lineIndex) const
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    return wavetables[idx];
+}
+
+void CZ1Engine::setWavetablePosition(int lineIndex, float pos0to1)
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    wtPositions[idx] = std::clamp(pos0to1, 0.0f, 1.0f);
+}
+
+float CZ1Engine::getWavetablePosition(int lineIndex) const
+{
+    const size_t idx = static_cast<size_t>(std::clamp(lineIndex, 0, 1));
+    return wtPositions[idx];
+}
+
 
 

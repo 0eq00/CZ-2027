@@ -206,31 +206,51 @@ private:
         bool inlineEditIsLevel = false;
     };
 
-    // Dual-mode Live Oscilloscope & NEC uPD933 Phase Distortion Shape Monitor
+    // Dual-mode Live Oscilloscope, NEC uPD933 PD Shape Monitor & Per-Line Wavetable Source Bar
     class WaveformMonitorComponent : public juce::Component
     {
     public:
         explicit WaveformMonitorComponent (CZ1AudioProcessor& proc);
 
-        void setActiveLineContext (int lineIndex, const PresetLine& line, float dcwOffset);
+        void setActiveLineContext (int lineIndex, int lineMode, const PresetLine& line, float dcwOffset);
         void tick();
+
+        std::function<void (int)> onLineSelectRequested;
+        std::function<void (const juce::String&, const juce::String&)> onStatusFlash;
 
         void paint (juce::Graphics& g) override;
         void resized() override;
 
     private:
         void computePdPreview();
+        void updateSourceButtonStyles();
+        void setLineSourceParam (int lineIdx, CZ1Engine::OscSource src);
+        void setLinePositionParam (int lineIdx, float pos0to1);
 
         CZ1AudioProcessor& processor;
         PresetLine activeLine {};
         int activeLineIdx = 0;
+        int currentLineMode = 0;
         float dcwDepthOffset = 0.0f;
         bool liveMode = true;
+
+        std::array<CZ1Engine::OscSource, 2> lineSources { CZ1Engine::OscSource::InternalSine, CZ1Engine::OscSource::InternalSine };
+        std::array<int, 2> lineWtFrames { 0, 0 };
+        juce::String activeWtName;
+        float activeWtPosition = 0.0f;
+        bool mirrorsLine1 = false;
 
         std::array<float, CZ1AudioProcessor::kScopeBufferSize> liveSamples {};
         std::array<float, 256> pdPreview {};
         float smoothedLivePeak = 0.08f;
+
+        juce::TextButton lineToggleBtn { "LINE 1" };
         juce::TextButton modeToggleBtn { "LIVE" };
+        juce::TextButton srcSineBtn    { "INT (SINE)" };
+        juce::TextButton srcWtBtn      { "WAVETABLE" };
+        juce::TextButton loadWavBtn    { "LOAD .WAV" };
+        juce::Slider     wtPosSlider;
+        std::unique_ptr<juce::FileChooser> wtFileChooser;
     };
 
     // Helper methods
