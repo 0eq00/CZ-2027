@@ -4,7 +4,10 @@ A JUCE plugin port of `upd933.cpp` / `upd933.h` from [mamedev/mame](https://gith
 
 ### Demo Song
 Click the image below to play the Demo Song.
-[![thumb](https://github.com/user-attachments/assets/1a6c7000-ca24-4341-acfe-170e4f9e3825)](https://player.vimeo.com/video/1249291541)
+[![thumb](https://github.com/user-attachments/assets/e17fac2f-42b1-4621-9518-00ec69a3520d)](https://player.vimeo.com/video/1249291541)
 
 ### New Function
 - "DCW1 Depth Offset" and "DCW2 Depth Offset" have been added as parameters for DAW automation and MIDI control.
+- Added external wavetable support (Vital/Serum compatible WAV) with Phase Distortion modulation.
+
+
