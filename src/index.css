@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Chakra Petch', sans-serif;
+    --font-sans: 'DM Sans', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #090c12;
+    font-family: var(--font-sans);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-lcd {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Precision Synth Range Sliders */
+input[type='range'].cz-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].cz-slider:focus {
+  outline: none;
+}
+
+input[type='range'].cz-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: #1a2330;
+  border: 1px solid #283447;
+}
+
+input[type='range'].cz-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--thumb-color, #22d3ee);
+  border: 2px solid #0b1018;
+  box-shadow: 0 0 8px var(--thumb-glow, rgba(34, 211, 238, 0.55));
+  margin-top: -5.5px;
+  transition: transform 0.1s ease;
+}
+
+input[type='range'].cz-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type='range'].cz-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: #1a2330;
+  border: 1px solid #283447;
+}
+
+input[type='range'].cz-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--thumb-color, #22d3ee);
+  border: 2px solid #0b1018;
+  box-shadow: 0 0 8px var(--thumb-glow, rgba(34, 211, 238, 0.55));
+}
+
+/* Custom dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0d1119;
+}
+::-webkit-scrollbar-thumb {
+  background: #243044;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #334561;
+}
