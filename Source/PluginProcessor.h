@@ -52,6 +52,10 @@ public:
     bool saveSyxBankToFile (const juce::File& file);
     void resetInitBank();
 
+    bool loadPresetXmlFromFile (const juce::File& file);
+    bool savePresetXmlToFile (const juce::File& file);
+    static juce::File getDefaultPresetDirectory();
+
     bool loadWavetableFile (int lineIndex, const juce::File& file);
     void clearWavetable (int lineIndex);
     juce::String getWavetableFilePath (int lineIndex) const;
@@ -68,6 +72,8 @@ public:
     void copyScopeSamples (float* dest, int numSamples) const noexcept;
 
 private:
+    std::unique_ptr<juce::XmlElement> createStateXml();
+    bool applyStateXml (const juce::XmlElement& xmlState);
     void pushScopeSample (float sample) noexcept;
 
     CZ1Engine engine;

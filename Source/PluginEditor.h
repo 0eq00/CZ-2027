@@ -299,9 +299,11 @@ private:
     // Header Controls
     juce::Label      presetLabel;
     juce::ComboBox   presetSelector;
-    juce::TextButton loadSyxButton  { "Load .SYX" };
-    juce::TextButton saveSyxButton  { "Save .SYX" };
-    juce::TextButton initBankButton { "Init Bank" };
+    juce::TextButton loadSyxButton    { "Load .SYX" };
+    juce::TextButton saveSyxButton    { "Save .SYX" };
+    juce::TextButton loadPresetButton { "Load" };
+    juce::TextButton savePresetButton { "Save" };
+    juce::TextButton initBankButton   { "Init Bank" };
     juce::Label      volumeLabel;
     juce::Slider     volumeSlider;
 

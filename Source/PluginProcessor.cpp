@@ -559,7 +559,7 @@ juce::AudioProcessorEditor* CZ1AudioProcessor::createEditor()
     return new CZ1AudioProcessorEditor (*this);
 }
 
-void CZ1AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+std::unique_ptr<juce::XmlElement> CZ1AudioProcessor::createStateXml()
 {
     auto root = std::make_unique<juce::XmlElement> ("CZ1State");
     root->setAttribute ("version", 2);
@@ -630,24 +630,20 @@ void CZ1AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     // 4. PARAMETER SECTION (Current Patch full lossless state)
     serializeCurrentPatch (*root, engine);
 
-    copyXmlToBinary (*root, destData);
+    return root;
 }
 
-void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
 {
-    std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
-    if (xmlState == nullptr)
-        return;
-
-    const bool isNewRoot    = xmlState->hasTagName ("CZ1State");
-    const bool isLegacyRoot = xmlState->hasTagName (parameters.state.getType());
+    const bool isNewRoot    = xmlState.hasTagName ("CZ1State");
+    const bool isLegacyRoot = xmlState.hasTagName (parameters.state.getType());
     if (!isNewRoot && !isLegacyRoot)
-        return;
+        return false;
 
     // 1. Restore APVTS Parameters (Master Volume & Stereo Chorus)
-    juce::XmlElement* apvtsXml = isNewRoot
-        ? xmlState->getChildByName (parameters.state.getType())
-        : xmlState.get();
+    const juce::XmlElement* apvtsXml = isNewRoot
+        ? xmlState.getChildByName (parameters.state.getType())
+        : &xmlState;
 
     bool restoredVolumeFromApvts = false;
     bool restoredChorusFromApvts = false;
@@ -673,20 +669,20 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         parameters.replaceState (juce::ValueTree::fromXml (*apvtsXml));
     }
 
-    if (!restoredVolumeFromApvts && xmlState->hasAttribute ("masterVolume"))
+    if (!restoredVolumeFromApvts && xmlState.hasAttribute ("masterVolume"))
     {
         if (auto* p = parameters.getParameter ("volume"))
         {
-            const float v = std::clamp (static_cast<float> (xmlState->getDoubleAttribute ("masterVolume", 0.85)), 0.0f, 1.0f);
+            const float v = std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("masterVolume", 0.85)), 0.0f, 1.0f);
             p->setValueNotifyingHost (p->convertTo0to1 (v));
         }
     }
 
-    if (!restoredChorusFromApvts && xmlState->hasAttribute ("chorusEnabled"))
+    if (!restoredChorusFromApvts && xmlState.hasAttribute ("chorusEnabled"))
     {
         if (auto* p = parameters.getParameter ("chorus"))
         {
-            const bool c = xmlState->getBoolAttribute ("chorusEnabled", true);
+            const bool c = xmlState.getBoolAttribute ("chorusEnabled", true);
             p->setValueNotifyingHost (c ? 1.0f : 0.0f);
         }
     }
@@ -695,8 +691,8 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         if (auto* p = parameters.getParameter ("chorusDepth"))
         {
-            const float d = xmlState->hasAttribute ("chorusDepth")
-                ? std::clamp (static_cast<float> (xmlState->getDoubleAttribute ("chorusDepth", 0.4)), 0.0f, 1.0f)
+            const float d = xmlState.hasAttribute ("chorusDepth")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("chorusDepth", 0.4)), 0.0f, 1.0f)
                 : 0.4f;
             p->setValueNotifyingHost (p->convertTo0to1 (d));
         }
@@ -706,8 +702,8 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         if (auto* p = parameters.getParameter ("dcw1DepthOffset"))
         {
-            const float o1 = xmlState->hasAttribute ("dcw1DepthOffset")
-                ? std::clamp (static_cast<float> (xmlState->getDoubleAttribute ("dcw1DepthOffset", 0.0)), -1.0f, 1.0f)
+            const float o1 = xmlState.hasAttribute ("dcw1DepthOffset")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("dcw1DepthOffset", 0.0)), -1.0f, 1.0f)
                 : 0.0f;
             p->setValueNotifyingHost (p->convertTo0to1 (o1));
         }
@@ -717,8 +713,8 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         if (auto* p = parameters.getParameter ("dcw2DepthOffset"))
         {
-            const float o2 = xmlState->hasAttribute ("dcw2DepthOffset")
-                ? std::clamp (static_cast<float> (xmlState->getDoubleAttribute ("dcw2DepthOffset", 0.0)), -1.0f, 1.0f)
+            const float o2 = xmlState.hasAttribute ("dcw2DepthOffset")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("dcw2DepthOffset", 0.0)), -1.0f, 1.0f)
                 : 0.0f;
             p->setValueNotifyingHost (p->convertTo0to1 (o2));
         }
@@ -730,26 +726,26 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         // Immediately sync Stereo Chorus, Depth & DCW Depth Offsets into DSP engine
         if (chorusParam != nullptr)
             engine.setChorusEnabled (*chorusParam > 0.5f);
-        else if (xmlState->hasAttribute ("chorusEnabled"))
-            engine.setChorusEnabled (xmlState->getBoolAttribute ("chorusEnabled", true));
+        else if (xmlState.hasAttribute ("chorusEnabled"))
+            engine.setChorusEnabled (xmlState.getBoolAttribute ("chorusEnabled", true));
 
         if (chorusDepthParam != nullptr)
             engine.setChorusDepth (*chorusDepthParam);
-        else if (xmlState->hasAttribute ("chorusDepth"))
-            engine.setChorusDepth (static_cast<float> (xmlState->getDoubleAttribute ("chorusDepth", 0.4)));
+        else if (xmlState.hasAttribute ("chorusDepth"))
+            engine.setChorusDepth (static_cast<float> (xmlState.getDoubleAttribute ("chorusDepth", 0.4)));
 
         if (dcw1DepthOffsetParam != nullptr)
             engine.setDcw1DepthOffset (dcw1DepthOffsetParam->load());
-        else if (xmlState->hasAttribute ("dcw1DepthOffset"))
-            engine.setDcw1DepthOffset (static_cast<float> (xmlState->getDoubleAttribute ("dcw1DepthOffset", 0.0)));
+        else if (xmlState.hasAttribute ("dcw1DepthOffset"))
+            engine.setDcw1DepthOffset (static_cast<float> (xmlState.getDoubleAttribute ("dcw1DepthOffset", 0.0)));
 
         if (dcw2DepthOffsetParam != nullptr)
             engine.setDcw2DepthOffset (dcw2DepthOffsetParam->load());
-        else if (xmlState->hasAttribute ("dcw2DepthOffset"))
-            engine.setDcw2DepthOffset (static_cast<float> (xmlState->getDoubleAttribute ("dcw2DepthOffset", 0.0)));
+        else if (xmlState.hasAttribute ("dcw2DepthOffset"))
+            engine.setDcw2DepthOffset (static_cast<float> (xmlState.getDoubleAttribute ("dcw2DepthOffset", 0.0)));
 
         // 2. Restore EFFECT SECTION & OVERALL ON/OFF switches
-        const juce::XmlElement* effEl = isNewRoot ? xmlState->getChildByName ("EffectSettings") : xmlState.get();
+        const juce::XmlElement* effEl = isNewRoot ? xmlState.getChildByName ("EffectSettings") : &xmlState;
         if (effEl != nullptr)
         {
             auto eff = engine.getEffectSettings();
@@ -769,7 +765,7 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
 
         // 3. Restore Bank & Selected Preset Program
-        if (const auto* bankEl = xmlState->getChildByName ("Bank"))
+        if (const auto* bankEl = xmlState.getChildByName ("Bank"))
         {
             const juce::String bankName   = bankEl->getStringAttribute ("name", "Init Bank (64 Slots)");
             const juce::String bankFormat = bankEl->getStringAttribute ("format", "CZ-1 (144 bytes)");
@@ -798,7 +794,7 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         }
 
         // 4. Restore PARAMETER SECTION (Current Patch)
-        if (const auto* patchEl = xmlState->getChildByName ("CurrentPatch"))
+        if (const auto* patchEl = xmlState.getChildByName ("CurrentPatch"))
         {
             deserializeCurrentPatch (patchEl, engine);
         }
@@ -815,7 +811,7 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 
     // 5. Restore External Wavetable WAV files (outside engineLock so disk I/O never blocks audio thread)
-    if (const auto* wtEl = xmlState->getChildByName ("Wavetables"))
+    if (const auto* wtEl = xmlState.getChildByName ("Wavetables"))
     {
         const juce::String p1 = wtEl->getStringAttribute ("wt1FilePath");
         const juce::String p2 = wtEl->getStringAttribute ("wt2FilePath");
@@ -825,15 +821,84 @@ void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
             if (f1.existsAsFile())
                 loadWavetableFile (0, f1);
         }
+        else
+        {
+            clearWavetable (0);
+        }
+
         if (p2.isNotEmpty())
         {
             const juce::File f2 (p2);
             if (f2.existsAsFile())
                 loadWavetableFile (1, f2);
         }
+        else
+        {
+            clearWavetable (1);
+        }
     }
 
     ++stateRevision;
+    return true;
+}
+
+void CZ1AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    if (auto root = createStateXml())
+        copyXmlToBinary (*root, destData);
+}
+
+void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
+    if (xmlState != nullptr)
+        applyStateXml (*xmlState);
+}
+
+juce::File CZ1AudioProcessor::getDefaultPresetDirectory()
+{
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                   .getChildFile ("0eq00")
+                   .getChildFile ("CZ-2027");
+    if (!dir.isDirectory())
+        dir.createDirectory();
+    return dir.isDirectory() ? dir : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+}
+
+bool CZ1AudioProcessor::savePresetXmlToFile (const juce::File& file)
+{
+    if (file == juce::File())
+        return false;
+
+    const auto parentDir = file.getParentDirectory();
+    if (!parentDir.isDirectory())
+        parentDir.createDirectory();
+
+    auto root = createStateXml();
+    if (root == nullptr)
+        return false;
+
+    return root->writeTo (file);
+}
+
+bool CZ1AudioProcessor::loadPresetXmlFromFile (const juce::File& file)
+{
+    if (!file.existsAsFile())
+        return false;
+
+    auto xmlState = juce::XmlDocument::parse (file);
+    if (xmlState == nullptr)
+        return false;
+
+    if (!applyStateXml (*xmlState))
+        return false;
+
+    juce::AudioProcessor::ChangeDetails details;
+    details.programChanged = true;
+    details.parameterInfoChanged = true;
+    details.nonParameterStateChanged = true;
+    updateHostDisplay (details);
+    return true;
 }
 
 bool CZ1AudioProcessor::loadSyxFile (const juce::File& file)

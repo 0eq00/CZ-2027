@@ -1500,7 +1500,7 @@ CZ1AudioProcessorEditor::WaveformMonitorComponent::WaveformMonitorComponent (CZ1
         const int targetLine = activeLineIdx;
         wtFileChooser = std::make_unique<juce::FileChooser> (
             "Load Serum/Vital Mono Wavetable WAV for Line " + juce::String (targetLine + 1),
-            juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+            CZ1AudioProcessor::getDefaultPresetDirectory(),
             "*.wav;*.WAV");
 
         const auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
@@ -2020,7 +2020,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     {
         fileChooser = std::make_unique<juce::FileChooser> (
             "Select Casio CZ SysEx File (.syx, .bin)",
-            juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+            CZ1AudioProcessor::getDefaultPresetDirectory(),
             "*.syx;*.bin;*.SYX;*.BIN");
 
         const auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
@@ -2045,7 +2045,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     saveSyxButton.setWantsKeyboardFocus (false);
     saveSyxButton.onClick = [this]()
     {
-        auto dir = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+        auto dir = CZ1AudioProcessor::getDefaultPresetDirectory();
         juce::File defaultFile = dir.getChildFile ("CZ1_Bank.syx");
         for (int n = 1; n < 1000 && defaultFile.exists(); ++n)
             defaultFile = dir.getChildFile ("CZ1_Bank_" + juce::String (n).paddedLeft ('0', 2) + ".syx");
@@ -2084,6 +2084,86 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     };
     addAndMakeVisible (saveSyxButton);
 
+    loadPresetButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff15253d));
+    loadPresetButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffbae6fd));
+    loadPresetButton.setTooltip ("Load Preset (.xml)");
+    loadPresetButton.setWantsKeyboardFocus (false);
+    loadPresetButton.onClick = [this]()
+    {
+        fileChooser = std::make_unique<juce::FileChooser> (
+            "Load CZ-2027 Preset (.xml)",
+            CZ1AudioProcessor::getDefaultPresetDirectory(),
+            "*.xml;*.XML");
+
+        const auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+        fileChooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (!file.existsAsFile())
+                return;
+
+            if (audioProcessor.loadPresetXmlFromFile (file))
+            {
+                refreshPresetList();
+                currentScreen = LcdScreen::Default;
+                updateLcdInlineControls();
+                syncKeyboardFocusForScreen();
+                syncControlsFromEngine();
+                repaint();
+                showFlash ("PRESET LOADED", file.getFileNameWithoutExtension().toUpperCase().substring (0, 16), 40);
+            }
+            else
+            {
+                showFlash ("LOAD ERROR", "INVALID XML FILE", 40);
+            }
+        });
+    };
+    addAndMakeVisible (loadPresetButton);
+
+    savePresetButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2b210f));
+    savePresetButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfffde68a));
+    savePresetButton.setTooltip ("Save Preset (.xml)");
+    savePresetButton.setWantsKeyboardFocus (false);
+    savePresetButton.onClick = [this]()
+    {
+        auto dir = CZ1AudioProcessor::getDefaultPresetDirectory();
+        juce::String baseName;
+        {
+            const juce::ScopedLock sl (audioProcessor.getEngineLock());
+            baseName = juce::File::createLegalFileName (
+                juce::String (audioProcessor.getEngine().getCurrentPresetDef().name).trim());
+        }
+        baseName = baseName.trimCharactersAtStart (".").trim();
+        if (baseName.isEmpty())
+            baseName = "CZ-2027_Preset";
+
+        juce::File defaultFile = dir.getChildFile (baseName + ".xml");
+
+        fileChooser = std::make_unique<juce::FileChooser> (
+            "Save CZ-2027 Preset (.xml)",
+            defaultFile,
+            "*.xml;*.XML");
+
+        const auto flags = juce::FileBrowserComponent::saveMode
+                         | juce::FileBrowserComponent::canSelectFiles
+                         | juce::FileBrowserComponent::warnAboutOverwriting;
+        fileChooser->launchAsync (flags, [this] (const juce::FileChooser& fc)
+        {
+            auto file = fc.getResult();
+            if (file == juce::File())
+                return;
+
+            if (!file.hasFileExtension (".xml") && !file.hasFileExtension (".XML"))
+                file = file.withFileExtension (".xml");
+
+            if (audioProcessor.savePresetXmlToFile (file))
+                showFlash ("PRESET SAVED!", file.getFileNameWithoutExtension().toUpperCase().substring (0, 16), 40);
+            else
+                showFlash ("SAVE ERROR", "WRITE FAILED!", 40);
+        });
+    };
+    addAndMakeVisible (savePresetButton);
+
     initBankButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1a202c));
     initBankButton.setColour (juce::TextButton::textColourOffId, kColTextPrimary);
     initBankButton.setWantsKeyboardFocus (false);
@@ -2109,7 +2189,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     volumeSlider.setDoubleClickReturnValue (true, 0.85);
     volumeSlider.setColour (juce::Slider::thumbColourId, kColCyan);
     volumeSlider.setWantsKeyboardFocus (false);
-    volumeSlider.onValueChange = [this]() { repaint (980, 26, 286, 36); };
+    volumeSlider.onValueChange = [this]() { repaint (1036, 26, 232, 36); };
     addAndMakeVisible (volumeSlider);
     volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "volume", volumeSlider);
@@ -2896,6 +2976,7 @@ void CZ1AudioProcessorEditor::syncControlsFromEngine()
     CZ1PresetDef preset;
     CZ1Engine::VibratoParams vib;
     CZ1Engine::DetuneParams det;
+    CZ1Engine::EffectSettings eff;
     float dcw1Off = 0.0f;
     float dcw2Off = 0.0f;
     {
@@ -2904,9 +2985,15 @@ void CZ1AudioProcessorEditor::syncControlsFromEngine()
         preset  = eng.getCurrentPresetDef();
         vib     = eng.getCurrentVibrato();
         det     = eng.getCurrentDetune();
+        eff     = eng.getEffectSettings();
         dcw1Off = eng.getDcw1DepthOffset();
         dcw2Off = eng.getDcw2DepthOffset();
     }
+
+    soloToggle.setToggleState       (eff.soloOn,       juce::dontSendNotification);
+    modulationToggle.setToggleState (eff.modulationOn, juce::dontSendNotification);
+    portamentoToggle.setToggleState (eff.portamentoOn, juce::dontSendNotification);
+    glideToggle.setToggleState      (eff.glideOn,      juce::dontSendNotification);
 
     // Line focus buttons
     for (int i = 0; i < 2; ++i)
@@ -3279,7 +3366,8 @@ bool CZ1AudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 bool CZ1AudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (const auto& f : files)
-        if (f.endsWithIgnoreCase (".syx") || f.endsWithIgnoreCase (".bin") || f.endsWithIgnoreCase (".wav"))
+        if (f.endsWithIgnoreCase (".syx") || f.endsWithIgnoreCase (".bin")
+            || f.endsWithIgnoreCase (".xml") || f.endsWithIgnoreCase (".wav"))
             return true;
     return false;
 }
@@ -3302,6 +3390,25 @@ void CZ1AudioProcessorEditor::filesDropped (const juce::StringArray& files, int,
                 syncKeyboardFocusForScreen();
                 syncControlsFromEngine();
                 showFlash ("SYSEX LOADED", juce::String (audioProcessor.getEngine().getPresetCount()) + " TONES READY");
+                break;
+            }
+        }
+        else if (f.endsWithIgnoreCase (".xml"))
+        {
+            const juce::File xmlFile (f);
+            if (audioProcessor.loadPresetXmlFromFile (xmlFile))
+            {
+                refreshPresetList();
+                currentScreen = LcdScreen::Default;
+                updateLcdInlineControls();
+                syncKeyboardFocusForScreen();
+                syncControlsFromEngine();
+                showFlash ("PRESET LOADED", xmlFile.getFileNameWithoutExtension().toUpperCase().substring (0, 16), 40);
+                break;
+            }
+            else
+            {
+                showFlash ("LOAD ERROR", "INVALID XML FILE", 40);
                 break;
             }
         }
@@ -3871,20 +3978,22 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (kColCyan);
         g.drawRoundedRectangle (12.0f, 12.0f, static_cast<float> (getWidth() - 24), static_cast<float> (getHeight() - 24), 8.0f, 2.5f);
         g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-        g.drawText ("DROP .SYX / .BIN BANK OR .WAV WAVETABLE", 0, getHeight() / 2 - 20, getWidth(), 32, juce::Justification::centred);
+        g.drawText ("DROP .SYX / .BIN BANK, .XML PRESET OR .WAV WAVETABLE", 0, getHeight() / 2 - 20, getWidth(), 32, juce::Justification::centred);
     }
 }
 
 void CZ1AudioProcessorEditor::resized()
 {
     // Top Header Controls (width = 1280)
-    presetLabel.setBounds    (290, 12, 310, 16);
-    presetSelector.setBounds (290, 30, 310, 28);
-    loadSyxButton.setBounds  (610, 30, 88, 28);
-    saveSyxButton.setBounds  (706, 30, 88, 28);
-    initBankButton.setBounds (802, 30, 84, 28);
-    volumeLabel.setBounds    (980, 12, 282, 16);
-    volumeSlider.setBounds   (980, 34, 232, 20);
+    presetLabel.setBounds      (290, 12, 310, 16);
+    presetSelector.setBounds   (290, 30, 310, 28);
+    loadSyxButton.setBounds    (608, 30, 84, 28);
+    saveSyxButton.setBounds    (698, 30, 84, 28);
+    loadPresetButton.setBounds (792, 30, 64, 28);
+    savePresetButton.setBounds (862, 30, 64, 28);
+    initBankButton.setBounds   (936, 30, 80, 28);
+    volumeLabel.setBounds      (1040, 12, 222, 16);
+    volumeSlider.setBounds     (1040, 34, 172, 20);
 
     // Column 1: EFFECT Section
     effectPortamentoBtn.setBounds (32,  132, 73, 48);
