@@ -1852,7 +1852,9 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g
 
     const int effIdx = mirrorsLine1 ? 0 : activeLineIdx;
     const bool isWtActive = (lineSources[static_cast<size_t> (effIdx)] == CZ1Engine::OscSource::Wavetable);
-    const juce::Colour traceCol = (!useLive && isWtActive) ? juce::Colour (0xffe879f9) : kColCyan;
+    const int effFrames = lineWtFrames[static_cast<size_t> (effIdx)];
+    const bool useWtColor = isWtActive && (effFrames > 0);
+    const juce::Colour traceCol = useWtColor ? juce::Colour (0xffe879f9) : kColCyan;
 
     const float ampY = scope.getHeight() * 0.44f;
     juce::Path trace;
@@ -1931,7 +1933,6 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g
     g.setColour (juce::Colour (0xff1a2333));
     g.drawRoundedRectangle (infoSlot, 2.5f, 0.8f);
 
-    const int effFrames = lineWtFrames[static_cast<size_t> (effIdx)];
     juce::String wtText;
     if (mirrorsLine1)
         wtText = "1+1' MIRRORS LINE 1";

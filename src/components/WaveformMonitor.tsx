@@ -42,6 +42,8 @@ export const WaveformMonitor: React.FC<WaveformMonitorProps> = ({
   const activeWt = wavetables[effLineIdx];
   const activePos = wtPositions[effLineIdx];
   const isWtActive = activeSource === 'wavetable';
+  const hasLoadedWt = activeWt !== null && activeWt.numFrames > 0;
+  const useWtColor = isWtActive && hasLoadedWt;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -144,7 +146,6 @@ export const WaveformMonitor: React.FC<WaveformMonitorProps> = ({
 
       const midY = h * 0.5;
       const ampY = h * 0.44;
-      const useWtColor = !live && isWtActive;
 
       // Subtle filled gradient under trace
       const grad = ctx.createLinearGradient(0, midY - ampY, 0, midY + ampY);
@@ -189,7 +190,7 @@ export const WaveformMonitor: React.FC<WaveformMonitorProps> = ({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [activeLine, dcwDepthOffset, mode, activeSource, activeWt, activePos, isWtActive]);
+  }, [activeLine, dcwDepthOffset, mode, activeSource, activeWt, activePos, useWtColor]);
 
   const currentFrameNumber =
     activeWt && activeWt.numFrames > 0
