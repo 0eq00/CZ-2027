@@ -437,7 +437,8 @@ class Upd933Chip {
 
       let wtVal = 0.0;
       if (activeWave !== 3) {
-        const phaseNorm = phaseF * (1.0 / 2048.0);
+        // Align -90 deg (+0.75 mod 1) so standard sin(2*pi*p) wavetables match CZ -cos(2*pi*p) phase
+        const phaseNorm = phaseF * (1.0 / 2048.0) + 0.75;
         wtVal = sampleWavetableInterpolated(wtCtx.slot, phaseNorm, wtCtx.position);
       }
       if (winNorm > 0.0) {

@@ -1758,8 +1758,9 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::computePdPreview()
                     break;
                 }
             }
-            const float phaseNorm = phase * (1.0f / 2048.0f);
-            float wtSample = wtSlot.sampleInterpolated (phaseNorm, wtPos);
+            // Align -90 deg (+0.75 mod 1) so standard sin(2*pi*p) wavetables match CZ -cos(2*pi*p) phase
+            const float phaseNorm = phase * (1.0f / 2048.0f) + 0.75f;
+            float wtSample = (activeWave == 3) ? 0.0f : wtSlot.sampleInterpolated (phaseNorm, wtPos);
             if (winNorm > 0.0f)
                 wtSample *= (1.0f - winNorm);
             pdPreview[static_cast<size_t> (i)] = std::clamp (wtSample, -1.0f, 1.0f);

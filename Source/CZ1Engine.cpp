@@ -271,8 +271,8 @@ int16_t CZ1Engine::Upd933Chip::renderVoiceSample(int vnum, const uint16_t* cosin
         }
         }
 
-        // Normalized distorted phase (0.0..1.0) -> Wavetable lookup (phaseNorm * 2048.0) with linear + frame interpolation
-        const float phaseNorm = phaseF * (1.0f / 2048.0f);
+        // Normalized distorted phase (0.0..1.0) aligned -90 deg (+0.75 mod 1) to match CZ -cos(2*pi*p) phase
+        const float phaseNorm = phaseF * (1.0f / 2048.0f) + 0.75f;
         float wtSample = (activeWave == 3) ? 0.0f : wtCtx->slot->sampleInterpolated(phaseNorm, wtCtx->position);
 
         // Apply CZ window function smoothly for Resonance I / II / III

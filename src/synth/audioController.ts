@@ -306,7 +306,8 @@ export function computePdPreviewSamples(
         }
       }
 
-      const phaseNorm = phase / 2048;
+      // Align -90 deg (+0.75 mod 1) so standard sin(2*pi*p) wavetables match CZ -cos(2*pi*p) phase
+      const phaseNorm = phase / 2048 + 0.75;
       let val = activeWave === 3 ? 0 : sampleWavetableInterpolated(wavetable, phaseNorm, wtPosition);
       if (winNorm > 0) val *= 1.0 - winNorm;
       out[i] = clamp(val, -1.0, 1.0);
