@@ -1,3 +1,6 @@
+// license:BSD-3-Clause
+// copyright-holders:Devin Acker
+// Ported from MAME (upd933.cpp / upd933.h)
 // Casio CZ-1 NEC uPD933 Phase Distortion AudioWorkletProcessor
 // Direct port of Source/CZ1Engine.cpp (MAME uPD933 algorithms + MN3209 BBD Stereo Chorus)
 

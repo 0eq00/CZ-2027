@@ -1,3 +1,6 @@
+// license:BSD-3-Clause
+// copyright-holders:Devin Acker
+// Ported from MAME (upd933.cpp / upd933.h)
 /*
   ==============================================================================
     CZ1Engine.cpp

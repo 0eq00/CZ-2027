@@ -1,3 +1,6 @@
+// license:BSD-3-Clause
+// copyright-holders:Devin Acker
+// Ported from MAME (upd933.cpp / upd933.h)
 import { CZ1PresetDef, EffectSettings, OscSourceMode, PresetLine, VibratoDef, clamp } from './types';
 import { WavetableData, sampleWavetableInterpolated } from './wavetable';
 
