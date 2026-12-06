@@ -3596,9 +3596,9 @@ void CZ1AudioProcessorEditor::timerCallback()
         lastObservedEffect = curEff;
         repaint();
     }
-    else
+    else if (currentScreen == LcdScreen::Default)
     {
-        contentComponent.repaint (24, 524, 170, 40); // Keep active voice count below CHORUS DEPTH live
+        contentComponent.repaint (220, 168, 360, 26); // Keep LCD footer active voice count live
     }
 }
 
@@ -3819,17 +3819,6 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
     g.setColour (kColCyanBright);
     g.drawText (juce::String (chorusDepthSlider.getValue(), 2), 148, 500, 38, 20, juce::Justification::centredRight);
 
-    // Active Voices Readout directly beneath CHORUS DEPTH
-    g.setColour (kColBorderSubtle);
-    g.drawHorizontalLine (528, 34.0f, 184.0f);
-    const juce::String voiceSuffix = curEff.soloOn
-        ? " / 1 MONO"
-        : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 8 SINGLE" : " / 8 DUAL");
-    const juce::String voicesStr = "VOICES ACTIVE: " + juce::String (activeVoices) + voiceSuffix;
-    g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 8.6f, juce::Font::bold));
-    g.setColour (activeVoices > 0 ? kColCyanBright : kColCyan.withAlpha (0.78f));
-    g.drawText (voicesStr, 28, 534, 162, 22, juce::Justification::centred, false);
-
     // ---- COLUMN 2: LCD + ENVELOPE + WAVEFORM MONITOR (x=212..588, y=82..574) ----
     drawPanelFrame ({ 212, 82, 376, 492 }, kColPanelBg);
 
@@ -3842,11 +3831,10 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
     g.setColour (juce::Colour (0xff184b58));
     g.drawRoundedRectangle (lcdBox.toFloat().reduced (0.5f), 5.0f, 1.3f);
 
-    const bool hasLcdFooter = (currentScreen != LcdScreen::Default);
     const float cellW = static_cast<float> (lcdBox.getWidth() - 24) / 16.0f;
     const float cellH = 26.0f;
-    const int rowStartY = hasLcdFooter ? (lcdBox.getY() + 10) : (lcdBox.getY() + 20);
-    const int rowPitch  = hasLcdFooter ? 28 : 32;
+    const int rowStartY = lcdBox.getY() + 10;
+    const int rowPitch  = 28;
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 16.5f, juce::Font::bold));
 
     for (int row = 0; row < 2; ++row)
@@ -3872,12 +3860,23 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
         }
     }
 
-    // LCD Footer Separator & Edit Hint (only when in NAME or EFFECT edit screens)
-    if (hasLcdFooter)
-    {
-        g.setColour (juce::Colour (0xff0e3a46));
-        g.drawHorizontalLine (lcdBox.getBottom() - 24, static_cast<float> (lcdBox.getX() + 10), static_cast<float> (lcdBox.getRight() - 10));
+    // LCD Footer Separator & Status / Edit Hint
+    g.setColour (juce::Colour (0xff0e3a46));
+    g.drawHorizontalLine (lcdBox.getBottom() - 24, static_cast<float> (lcdBox.getX() + 10), static_cast<float> (lcdBox.getRight() - 10));
 
+    if (currentScreen == LcdScreen::Default)
+    {
+        const juce::String voiceSuffix = curEff.soloOn
+            ? " / 1 MONO"
+            : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 8 SINGLE" : " / 8 DUAL");
+        const juce::String voicesStr = "VOICES ACTIVE: " + juce::String (activeVoices) + voiceSuffix;
+        g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::bold));
+        g.setColour (activeVoices > 0 ? kColCyanBright : kColCyan.withAlpha (0.78f));
+        g.drawText (voicesStr, lcdBox.getX() + 10, lcdBox.getBottom() - 22, lcdBox.getWidth() - 20, 18,
+                    juce::Justification::centred, false);
+    }
+    else
+    {
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.2f, juce::Font::bold));
         const juce::String hintStr = (currentScreen == LcdScreen::Name)
             ? "TYPE TO RENAME | ENTER=DONE"
