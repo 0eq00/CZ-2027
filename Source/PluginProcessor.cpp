@@ -845,14 +845,21 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
 void CZ1AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto root = createStateXml())
+    {
+        root->setAttribute ("uiScale", static_cast<double> (getUiScale()));
         copyXmlToBinary (*root, destData);
+    }
 }
 
 void CZ1AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
     if (xmlState != nullptr)
+    {
+        if (xmlState->hasAttribute ("uiScale"))
+            setUiScale (static_cast<float> (xmlState->getDoubleAttribute ("uiScale", 1.0)));
         applyStateXml (*xmlState);
+    }
 }
 
 juce::File CZ1AudioProcessor::getDefaultPresetDirectory()

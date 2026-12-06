@@ -28,8 +28,6 @@ public:
     void resized() override;
     void timerCallback() override;
     bool keyPressed (const juce::KeyPress& key) override;
-    void mouseDown (const juce::MouseEvent& event) override;
-    void mouseMove (const juce::MouseEvent& event) override;
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray& files, int x, int y) override;
@@ -93,6 +91,22 @@ private:
         void drawComboBox (juce::Graphics& g, int width, int height, bool isButtonDown,
                            int buttonX, int buttonY, int buttonW, int buttonH,
                            juce::ComboBox& box) override;
+        juce::Font getComboBoxFont (juce::ComboBox& box) override;
+        void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override;
+    };
+
+    class ScaledContentComponent : public juce::Component
+    {
+    public:
+        explicit ScaledContentComponent (CZ1AudioProcessorEditor& ownerEditor) : owner (ownerEditor) {}
+
+        void paint (juce::Graphics& g) override             { owner.paintContent (g); }
+        void paintOverChildren (juce::Graphics& g) override { owner.paintContentOverlay (g); }
+        void mouseDown (const juce::MouseEvent& e) override { owner.handleContentMouseDown (e); }
+        void mouseMove (const juce::MouseEvent& e) override { owner.handleContentMouseMove (e); }
+
+    private:
+        CZ1AudioProcessorEditor& owner;
     };
 
     class SpringReturnSlider : public juce::Slider
@@ -286,6 +300,19 @@ private:
         InlineValueMode mode = InlineValueMode::Integer;
     };
 
+    static constexpr int kBaseWidth  = 1280;
+    static constexpr int kBaseHeight = 710;
+    static constexpr std::array<float, 11> kUiScalePresets = {{
+        0.70f, 0.80f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.75f, 2.00f
+    }};
+
+    void applyUiScale (float newScale, bool updateWindowSize = true);
+    void layoutContent();
+    void paintContent (juce::Graphics& g);
+    void paintContentOverlay (juce::Graphics& g);
+    void handleContentMouseDown (const juce::MouseEvent& event);
+    void handleContentMouseMove (const juce::MouseEvent& event);
+
     void styleHardwareButton (juce::TextButton& btn, bool active = false);
     void syncKeyboardFocusForScreen();
     bool findInlineTargetAt (juce::Point<int> pos, InlineEditableTarget& outTarget) const;
@@ -294,6 +321,7 @@ private:
 
     CZ1LookAndFeel customLookAndFeel;
     CZ1AudioProcessor& audioProcessor;
+    ScaledContentComponent contentComponent;
     juce::MidiKeyboardComponent keyboardComponent;
 
     // Header Controls
@@ -306,6 +334,8 @@ private:
     juce::TextButton initBankButton   { "Init Bank" };
     juce::Label      volumeLabel;
     juce::Slider     volumeSlider;
+    juce::Label      uiScaleLabel;
+    juce::ComboBox   uiScaleSelector;
 
     // Column 1: EFFECT Section
     juce::TextButton   effectPortamentoBtn { "PORTA-\nMENTO" };
@@ -401,6 +431,7 @@ private:
     uint64_t lastStateRevision = 0;
     juce::String lastBankName;
     CZ1Engine::EffectSettings lastObservedEffect;
+    float currentUiScale = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CZ1AudioProcessorEditor)
 };

@@ -635,6 +635,20 @@ void CZ1AudioProcessorEditor::CZ1LookAndFeel::drawComboBox (juce::Graphics& g, i
     g.strokePath (chevron, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
 
+juce::Font CZ1AudioProcessorEditor::CZ1LookAndFeel::getComboBoxFont (juce::ComboBox& box)
+{
+    const float fontSize = (box.getWidth() <= 100)
+        ? 12.0f
+        : juce::jmin (14.0f, static_cast<float> (box.getHeight()) * 0.56f);
+    return juce::Font (juce::FontOptions (fontSize, juce::Font::bold));
+}
+
+void CZ1AudioProcessorEditor::CZ1LookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
+{
+    label.setBounds (4, 1, box.getWidth() - 24, box.getHeight() - 2);
+    label.setFont (getComboBoxFont (box));
+}
+
 // ==============================================================================
 // WaveformSelectorComponent (Authentic 8 Casio CZ-1 Waveforms)
 // ==============================================================================
@@ -1983,18 +1997,19 @@ void CZ1AudioProcessorEditor::WaveformMonitorComponent::paint (juce::Graphics& g
 CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     : AudioProcessorEditor (&p),
       audioProcessor (p),
+      contentComponent (*this),
       keyboardComponent (p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard),
       waveformMonitor (p)
 {
     setLookAndFeel (&customLookAndFeel);
-    setSize (1280, 710);
     setWantsKeyboardFocus (true);
+    addAndMakeVisible (contentComponent);
 
     // ---- Top Header Controls ----
     presetLabel.setText ("PRESET TONE", juce::dontSendNotification);
     presetLabel.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     presetLabel.setColour (juce::Label::textColourId, kColCyan);
-    addAndMakeVisible (presetLabel);
+    contentComponent.addAndMakeVisible (presetLabel);
 
     presetSelector.onChange = [this]()
     {
@@ -2016,7 +2031,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     presetSelector.setColour (juce::ComboBox::textColourId, kColTextPrimary);
     presetSelector.setColour (juce::ComboBox::outlineColourId, kColCyan.withAlpha (0.7f));
     presetSelector.setWantsKeyboardFocus (false);
-    addAndMakeVisible (presetSelector);
+    contentComponent.addAndMakeVisible (presetSelector);
 
     loadSyxButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff0d2d37));
     loadSyxButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa5f3fc));
@@ -2043,7 +2058,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
             }
         });
     };
-    addAndMakeVisible (loadSyxButton);
+    contentComponent.addAndMakeVisible (loadSyxButton);
 
     saveSyxButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff0c3329));
     saveSyxButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffa7f3d0));
@@ -2087,7 +2102,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
                 showFlash ("SAVE ERROR", "WRITE FAILED!", 40);
         });
     };
-    addAndMakeVisible (saveSyxButton);
+    contentComponent.addAndMakeVisible (saveSyxButton);
 
     loadPresetButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff15253d));
     loadPresetButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffbae6fd));
@@ -2123,7 +2138,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
             }
         });
     };
-    addAndMakeVisible (loadPresetButton);
+    contentComponent.addAndMakeVisible (loadPresetButton);
 
     savePresetButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2b210f));
     savePresetButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xfffde68a));
@@ -2167,7 +2182,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
                 showFlash ("SAVE ERROR", "WRITE FAILED!", 40);
         });
     };
-    addAndMakeVisible (savePresetButton);
+    contentComponent.addAndMakeVisible (savePresetButton);
 
     initBankButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1a202c));
     initBankButton.setColour (juce::TextButton::textColourOffId, kColTextPrimary);
@@ -2182,22 +2197,50 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncControlsFromEngine();
         showFlash ("INIT BANK", "64 INIT TONES");
     };
-    addAndMakeVisible (initBankButton);
+    contentComponent.addAndMakeVisible (initBankButton);
 
     volumeLabel.setText ("VOLUME", juce::dontSendNotification);
     volumeLabel.setFont (juce::FontOptions (10.0f, juce::Font::bold));
     volumeLabel.setColour (juce::Label::textColourId, kColTextPrimary);
-    addAndMakeVisible (volumeLabel);
+    contentComponent.addAndMakeVisible (volumeLabel);
 
     volumeSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     volumeSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     volumeSlider.setDoubleClickReturnValue (true, 0.85);
     volumeSlider.setColour (juce::Slider::thumbColourId, kColCyan);
     volumeSlider.setWantsKeyboardFocus (false);
-    volumeSlider.onValueChange = [this]() { repaint (1036, 26, 232, 36); };
-    addAndMakeVisible (volumeSlider);
+    volumeSlider.onValueChange = [this]() { contentComponent.repaint (944, 26, 232, 36); };
+    contentComponent.addAndMakeVisible (volumeSlider);
     volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "volume", volumeSlider);
+
+    uiScaleLabel.setText ("UI SCALE", juce::dontSendNotification);
+    uiScaleLabel.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+    uiScaleLabel.setColour (juce::Label::textColourId, kColCyan);
+    contentComponent.addAndMakeVisible (uiScaleLabel);
+
+    for (int i = 0; i < static_cast<int> (kUiScalePresets.size()); ++i)
+    {
+        const int pct = juce::roundToInt (kUiScalePresets[static_cast<size_t> (i)] * 100.0f);
+        uiScaleSelector.addItem (juce::String (pct) + "%", i + 1);
+    }
+    uiScaleSelector.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff0c1119));
+    uiScaleSelector.setColour (juce::ComboBox::textColourId, kColCyanBright);
+    uiScaleSelector.setColour (juce::ComboBox::outlineColourId, kColCyan.withAlpha (0.7f));
+    uiScaleSelector.setJustificationType (juce::Justification::centredLeft);
+    uiScaleSelector.setTooltip ("Select GUI Zoom Scale (70% - 200%)");
+    uiScaleSelector.setWantsKeyboardFocus (false);
+    uiScaleSelector.onChange = [this]()
+    {
+        const int idx = uiScaleSelector.getSelectedItemIndex();
+        if (idx >= 0 && idx < static_cast<int> (kUiScalePresets.size()))
+        {
+            if (inlineEditActive)
+                finishInlineEdit (true);
+            applyUiScale (kUiScalePresets[static_cast<size_t> (idx)], true);
+        }
+    };
+    contentComponent.addAndMakeVisible (uiScaleSelector);
 
     // ---- Column 1: EFFECT Section ----
     auto setupEffectBtn = [this] (juce::TextButton& b, LcdScreen target)
@@ -2227,7 +2270,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
             syncKeyboardFocusForScreen();
             repaint();
         };
-        addAndMakeVisible (b);
+        contentComponent.addAndMakeVisible (b);
     };
 
     setupEffectBtn (effectPortamentoBtn, LcdScreen::EffectPortamento);
@@ -2243,7 +2286,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         tb.setWantsKeyboardFocus (false);
         tb.setToggleState (initialOn, juce::dontSendNotification);
         tb.onClick = std::move (fn);
-        addAndMakeVisible (tb);
+        contentComponent.addAndMakeVisible (tb);
     };
 
     setupToggle (soloToggle, initEff.soloOn, [this]()
@@ -2283,22 +2326,22 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     });
 
     chorusButton.setWantsKeyboardFocus (false);
-    addAndMakeVisible (chorusButton);
+    contentComponent.addAndMakeVisible (chorusButton);
     chorusAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         p.getVTS(), "chorus", chorusButton);
 
     chorusDepthLabel.setText ("CHORUS DEPTH", juce::dontSendNotification);
     chorusDepthLabel.setFont (juce::FontOptions (9.0f, juce::Font::bold));
     chorusDepthLabel.setColour (juce::Label::textColourId, kColTextMuted);
-    addAndMakeVisible (chorusDepthLabel);
+    contentComponent.addAndMakeVisible (chorusDepthLabel);
 
     chorusDepthSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     chorusDepthSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     chorusDepthSlider.setDoubleClickReturnValue (true, 0.40);
     chorusDepthSlider.setColour (juce::Slider::thumbColourId, kColCyan);
     chorusDepthSlider.setWantsKeyboardFocus (false);
-    chorusDepthSlider.onValueChange = [this]() { repaint (28, 494, 162, 32); };
-    addAndMakeVisible (chorusDepthSlider);
+    chorusDepthSlider.onValueChange = [this]() { contentComponent.repaint (28, 494, 162, 32); };
+    contentComponent.addAndMakeVisible (chorusDepthSlider);
     chorusDepthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "chorusDepth", chorusDepthSlider);
 
@@ -2309,7 +2352,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         b.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff062832));
         b.setColour (juce::TextButton::textColourOffId, kColCyanBright);
         b.onClick = std::move (fn);
-        addChildComponent (b);
+        contentComponent.addChildComponent (b);
     };
 
     setupLcdMiniBtn (lcdDecBtn,  [this]() { applyEffectAdjust (-1); });
@@ -2347,10 +2390,10 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         else
             syncKeyboardFocusForScreen();
     };
-    addAndMakeVisible (envelopeEditor);
+    contentComponent.addAndMakeVisible (envelopeEditor);
     waveformMonitor.onLineSelectRequested = [this] (int lineIdx) { setEditingLine (lineIdx, true); };
     waveformMonitor.onStatusFlash = [this] (const juce::String& l1, const juce::String& l2) { showFlash (l1, l2); };
-    addAndMakeVisible (waveformMonitor);
+    contentComponent.addAndMakeVisible (waveformMonitor);
 
     // ---- Column 3: PARAMETER Section - Top Switch Bar ----
     for (int i = 0; i < 2; ++i)
@@ -2359,7 +2402,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         btn.setButtonText ("LINE " + juce::String (i + 1));
         btn.setWantsKeyboardFocus (false);
         btn.onClick = [this, i]() { setEditingLine (i, true); };
-        addAndMakeVisible (btn);
+        contentComponent.addAndMakeVisible (btn);
     }
 
     styleHardwareButton (nameBtn);
@@ -2371,19 +2414,19 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncKeyboardFocusForScreen();
         repaint();
     };
-    addAndMakeVisible (nameBtn);
+    contentComponent.addAndMakeVisible (nameBtn);
 
     styleHardwareButton (lineSelectBtn);
     lineSelectBtn.onClick = [this]() { onLineSelectClicked(); };
-    addAndMakeVisible (lineSelectBtn);
+    contentComponent.addAndMakeVisible (lineSelectBtn);
 
     styleHardwareButton (ringBtn);
     ringBtn.onClick = [this]() { onRingClicked(); };
-    addAndMakeVisible (ringBtn);
+    contentComponent.addAndMakeVisible (ringBtn);
 
     styleHardwareButton (noiseBtn);
     noiseBtn.onClick = [this]() { onNoiseClicked(); };
-    addAndMakeVisible (noiseBtn);
+    contentComponent.addAndMakeVisible (noiseBtn);
 
     static const char* const kOctLabels[3] = { "-1", "0", "+1" };
     for (int i = 0; i < 3; ++i)
@@ -2399,16 +2442,16 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
             syncControlsFromEngine();
             repaint();
         };
-        addAndMakeVisible (btn);
+        contentComponent.addAndMakeVisible (btn);
     }
 
     styleHardwareButton (paramCopyBtn);
     paramCopyBtn.onClick = [this]() { onParamCopyClicked(); };
-    addAndMakeVisible (paramCopyBtn);
+    contentComponent.addAndMakeVisible (paramCopyBtn);
 
     styleHardwareButton (initToneBtn);
     initToneBtn.onClick = [this]() { onInitToneClicked(); };
-    addAndMakeVisible (initToneBtn);
+    contentComponent.addAndMakeVisible (initToneBtn);
 
     // ---- Column 3 Left: DCO / DCW / DCA Authentic Line Controls ----
     auto setupEnvJumpBtn = [this] (juce::TextButton& b, int kind) // 0=DCO, 1=DCW, 2=DCA
@@ -2423,7 +2466,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
                 : (kind == 0 ? EnvTarget::Dco2 : (kind == 1 ? EnvTarget::Dcw2 : EnvTarget::Dca2));
             selectEnvTarget (t);
         };
-        addAndMakeVisible (b);
+        contentComponent.addAndMakeVisible (b);
     };
 
     setupEnvJumpBtn (dcoEnvJumpBtn, 0);
@@ -2445,7 +2488,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncControlsFromEngine();
         repaint();
     };
-    addAndMakeVisible (wave1Selector);
+    contentComponent.addAndMakeVisible (wave1Selector);
 
     wave2Selector.onWaveSelected = [this] (int panelWave)
     {
@@ -2461,7 +2504,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncControlsFromEngine();
         repaint();
     };
-    addAndMakeVisible (wave2Selector);
+    contentComponent.addAndMakeVisible (wave2Selector);
 
     configureRotaryKnob (dcoVelKnob, 0.0, 15.0, 1.0, 0.0);
     dcoVelKnob.onValueChange = [this]()
@@ -2533,7 +2576,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncControlsFromEngine();
         repaint();
     };
-    addAndMakeVisible (detunePlusBtn);
+    contentComponent.addAndMakeVisible (detunePlusBtn);
 
     styleHardwareButton (detuneMinusBtn);
     detuneMinusBtn.onClick = [this]()
@@ -2544,7 +2587,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncControlsFromEngine();
         repaint();
     };
-    addAndMakeVisible (detuneMinusBtn);
+    contentComponent.addAndMakeVisible (detuneMinusBtn);
 
     configureRotaryKnob (detuneOctKnob, 0.0, 3.0, 1.0, 0.0);
     detuneOctKnob.onValueChange = [this]()
@@ -2584,7 +2627,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         syncControlsFromEngine();
         repaint();
     };
-    addAndMakeVisible (vibratoWaveSelector);
+    contentComponent.addAndMakeVisible (vibratoWaveSelector);
 
     configureRotaryKnob (vibDelayKnob, 0.0, 99.0, 1.0, 0.0);
     vibDelayKnob.onValueChange = [this]()
@@ -2627,7 +2670,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
             p2->setValueNotifyingHost (p2->convertTo0to1 (0.0f));
         repaint();
     };
-    addAndMakeVisible (dcwOffsetZeroBtn);
+    contentComponent.addAndMakeVisible (dcwOffsetZeroBtn);
 
     auto initDcwOffsetSlider = [this] (juce::Slider& s)
     {
@@ -2637,7 +2680,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         s.setColour (juce::Slider::thumbColourId, kColCyan);
         s.setWantsKeyboardFocus (false);
         s.onValueChange = [this]() { repaint(); };
-        addAndMakeVisible (s);
+        contentComponent.addAndMakeVisible (s);
     };
 
     initDcwOffsetSlider (dcw1OffsetSlider);
@@ -2658,13 +2701,13 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     {
         const juce::ScopedLock sl (audioProcessor.getEngineLock());
         audioProcessor.getEngine().setPitchBend (static_cast<float> (pitchBendSlider.getValue()));
-        repaint (16, 580, getWidth() - 32, 38);
+        contentComponent.repaint (16, 580, kBaseWidth - 32, 38);
     };
     pitchBendSlider.onMouseRelease = [this]()
     {
         pitchBendSlider.setValue (0.0, juce::sendNotificationSync);
     };
-    addAndMakeVisible (pitchBendSlider);
+    contentComponent.addAndMakeVisible (pitchBendSlider);
 
     modWheelSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     modWheelSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -2676,9 +2719,9 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     {
         const juce::ScopedLock sl (audioProcessor.getEngineLock());
         audioProcessor.getEngine().setModWheel (static_cast<float> (modWheelSlider.getValue()));
-        repaint (16, 580, getWidth() - 32, 38);
+        contentComponent.repaint (16, 580, kBaseWidth - 32, 38);
     };
-    addAndMakeVisible (modWheelSlider);
+    contentComponent.addAndMakeVisible (modWheelSlider);
 
     afterTouchSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     afterTouchSlider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
@@ -2690,33 +2733,34 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     {
         const juce::ScopedLock sl (audioProcessor.getEngineLock());
         audioProcessor.getEngine().setAfterTouch (static_cast<float> (afterTouchSlider.getValue()));
-        repaint (16, 580, getWidth() - 32, 38);
+        contentComponent.repaint (16, 580, kBaseWidth - 32, 38);
     };
-    addAndMakeVisible (afterTouchSlider);
+    contentComponent.addAndMakeVisible (afterTouchSlider);
 
     styleHardwareButton (atZeroBtn);
     atZeroBtn.onClick = [this]() { afterTouchSlider.setValue (0.0, juce::sendNotificationSync); };
-    addAndMakeVisible (atZeroBtn);
+    contentComponent.addAndMakeVisible (atZeroBtn);
 
     // ---- 88-Key Piano Keyboard ----
     keyboardComponent.setAvailableRange (21, 108);
     keyboardComponent.setKeyWidth (21.0f);
     keyboardComponent.setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, kColCyan.withAlpha (0.72f));
     keyboardComponent.setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, kColCyan.withAlpha (0.28f));
-    addAndMakeVisible (keyboardComponent);
+    contentComponent.addAndMakeVisible (keyboardComponent);
 
     // Inline Click-to-Type Value Editor (overlay, zero idle footprint)
     configureInlineTextEditor (inlineValueEditor);
     inlineValueEditor.onReturnKey = [this]() { finishInlineEdit (true); };
     inlineValueEditor.onEscapeKey = [this]() { finishInlineEdit (false); };
     inlineValueEditor.onFocusLost = [this]() { finishInlineEdit (true); };
-    addChildComponent (inlineValueEditor);
+    contentComponent.addChildComponent (inlineValueEditor);
 
-    // Initial State Sync
+    // Initial State Sync & Scale Application
     envelopeEditor.setTarget (EnvTarget::Dcw1);
     refreshPresetList();
     syncControlsFromEngine();
     updateLcdInlineControls();
+    applyUiScale (audioProcessor.getUiScale(), true);
     startTimerHz (30);
 }
 
@@ -2739,7 +2783,7 @@ void CZ1AudioProcessorEditor::configureRotaryKnob (juce::Slider& slider, double 
     slider.setDoubleClickReturnValue (true, defaultVal);
     slider.setMouseDragSensitivity (120);
     slider.setWantsKeyboardFocus (false);
-    addAndMakeVisible (slider);
+    contentComponent.addAndMakeVisible (slider);
 }
 
 void CZ1AudioProcessorEditor::styleHardwareButton (juce::TextButton& btn, bool active)
@@ -2795,10 +2839,10 @@ void CZ1AudioProcessorEditor::syncKeyboardFocusForScreen()
 bool CZ1AudioProcessorEditor::findInlineTargetAt (juce::Point<int> pos, InlineEditableTarget& outTarget) const
 {
     // 0. Header VOLUME & Effect CHORUS DEPTH decimal readouts (0.00..1.00)
-    const juce::Rectangle<int> volHit (1214, 32, 48, 24);
+    const juce::Rectangle<int> volHit (1118, 32, 48, 24);
     if (volHit.contains (pos))
     {
-        outTarget = { const_cast<juce::Slider*> (&volumeSlider), volHit, { 1214, 35, 48, 18 }, InlineValueMode::Decimal };
+        outTarget = { const_cast<juce::Slider*> (&volumeSlider), volHit, { 1118, 35, 48, 18 }, InlineValueMode::Decimal };
         return true;
     }
 
@@ -3256,7 +3300,7 @@ void CZ1AudioProcessorEditor::onInitToneClicked()
 // Keyboard Rename & Drag-and-Drop .SYX
 // ==============================================================================
 
-void CZ1AudioProcessorEditor::mouseDown (const juce::MouseEvent& event)
+void CZ1AudioProcessorEditor::handleContentMouseDown (const juce::MouseEvent& event)
 {
     InlineEditableTarget target;
     if (findInlineTargetAt (event.getPosition(), target))
@@ -3272,12 +3316,12 @@ void CZ1AudioProcessorEditor::mouseDown (const juce::MouseEvent& event)
         grabKeyboardFocus();
 }
 
-void CZ1AudioProcessorEditor::mouseMove (const juce::MouseEvent& event)
+void CZ1AudioProcessorEditor::handleContentMouseMove (const juce::MouseEvent& event)
 {
     InlineEditableTarget target;
-    setMouseCursor (findInlineTargetAt (event.getPosition(), target)
-                        ? juce::MouseCursor::IBeamCursor
-                        : juce::MouseCursor::NormalCursor);
+    contentComponent.setMouseCursor (findInlineTargetAt (event.getPosition(), target)
+                                         ? juce::MouseCursor::IBeamCursor
+                                         : juce::MouseCursor::NormalCursor);
 }
 
 bool CZ1AudioProcessorEditor::keyPressed (const juce::KeyPress& key)
@@ -3377,8 +3421,8 @@ bool CZ1AudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& f
     return false;
 }
 
-void CZ1AudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, int) { isDraggingFile = true; repaint(); }
-void CZ1AudioProcessorEditor::fileDragExit  (const juce::StringArray&)           { isDraggingFile = false; repaint(); }
+void CZ1AudioProcessorEditor::fileDragEnter (const juce::StringArray&, int, int) { isDraggingFile = true; contentComponent.repaint(); }
+void CZ1AudioProcessorEditor::fileDragExit  (const juce::StringArray&)           { isDraggingFile = false; contentComponent.repaint(); }
 
 void CZ1AudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
 {
@@ -3472,6 +3516,10 @@ void CZ1AudioProcessorEditor::refreshPresetList()
 
 void CZ1AudioProcessorEditor::timerCallback()
 {
+    const float desiredScale = audioProcessor.getUiScale();
+    if (std::abs (desiredScale - currentUiScale) > 0.001f)
+        applyUiScale (desiredScale, true);
+
     const uint64_t curStateRev   = audioProcessor.getStateRevision();
     const int curPresetCount     = audioProcessor.getEngine().getPresetCount();
     const juce::String curBank   (audioProcessor.getEngine().getBankName());
@@ -3493,7 +3541,7 @@ void CZ1AudioProcessorEditor::timerCallback()
     if (flashTicks > 0)
     {
         --flashTicks;
-        if (flashTicks == 0) repaint (212, 82, 376, 120);
+        if (flashTicks == 0) contentComponent.repaint (212, 82, 376, 120);
     }
 
     CZ1Engine::EffectSettings curEff;
@@ -3559,7 +3607,7 @@ void CZ1AudioProcessorEditor::timerCallback()
     }
     else
     {
-        repaint (24, 524, 170, 40); // Keep active voice count below CHORUS DEPTH live
+        contentComponent.repaint (24, 524, 170, 40); // Keep active voice count below CHORUS DEPTH live
     }
 }
 
@@ -3618,25 +3666,65 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
 }
 
 // ==============================================================================
-// Paint & Resized (1280 x 710 Dark Hardware Console)
+// UI Scaling, Paint & Resized (1280 x 710 Base Dark Hardware Console)
 // ==============================================================================
 
+void CZ1AudioProcessorEditor::applyUiScale (float newScale, bool updateWindowSize)
+{
+    const float clamped = juce::jlimit (0.7f, 2.0f, newScale);
+    currentUiScale = clamped;
+    audioProcessor.setUiScale (clamped);
+
+    int bestIdx = 3; // Default 100%
+    float bestDiff = 100.0f;
+    for (int i = 0; i < static_cast<int> (kUiScalePresets.size()); ++i)
+    {
+        const float diff = std::abs (kUiScalePresets[static_cast<size_t> (i)] - clamped);
+        if (diff < bestDiff)
+        {
+            bestDiff = diff;
+            bestIdx = i;
+        }
+    }
+    uiScaleSelector.setSelectedId (bestIdx + 1, juce::dontSendNotification);
+
+    contentComponent.setBounds (0, 0, kBaseWidth, kBaseHeight);
+    contentComponent.setTransform (juce::AffineTransform::scale (clamped));
+
+    if (updateWindowSize)
+    {
+        const int scaledW = juce::roundToInt (static_cast<float> (kBaseWidth) * clamped);
+        const int scaledH = juce::roundToInt (static_cast<float> (kBaseHeight) * clamped);
+        if (getWidth() != scaledW || getHeight() != scaledH)
+            setSize (scaledW, scaledH);
+        else
+            layoutContent();
+    }
+
+    contentComponent.repaint();
+}
+
 void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (kColChassisBg);
+}
+
+void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
 {
     g.fillAll (kColChassisBg);
 
     // Signature CZ-1 Top Gradient Hairline Stripe
     juce::ColourGradient topStripe (juce::Colour (0xffdc2626), 0.0f, 0.0f,
-                                    kColCyan, static_cast<float> (getWidth()), 0.0f, false);
+                                    kColCyan, static_cast<float> (kBaseWidth), 0.0f, false);
     topStripe.addColour (0.55, juce::Colour (0xff0284c7));
     g.setGradientFill (topStripe);
-    g.fillRect (0, 0, getWidth(), 4);
+    g.fillRect (0, 0, kBaseWidth, 4);
 
     // Header Background & Bottom Divider
     g.setColour (juce::Colour (0xff0d1118));
-    g.fillRect (0, 4, getWidth(), 70);
+    g.fillRect (0, 4, kBaseWidth, 70);
     g.setColour (juce::Colour (0xff1e2635));
-    g.drawHorizontalLine (74, 0.0f, static_cast<float> (getWidth()));
+    g.drawHorizontalLine (74, 0.0f, static_cast<float> (kBaseWidth));
 
     // Outlined Geometric CZ-2027 Logo
     drawCz2027OutlineLogo (g, { 18.0f, 25.0f, 196.0f, 30.0f });
@@ -3644,7 +3732,7 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
     // Master Volume numeric readout (unified with other sliders)
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.5f, juce::Font::bold));
     g.setColour (kColCyanBright);
-    g.drawText (juce::String (volumeSlider.getValue(), 2), 1216, 34, 46, 20, juce::Justification::centredRight);
+    g.drawText (juce::String (volumeSlider.getValue(), 2), 1120, 34, 46, 20, juce::Justification::centredRight);
 
     CZ1PresetDef curPreset;
     CZ1Engine::EffectSettings curEff;
@@ -3947,7 +4035,7 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
                 1198, 526, 42, 20, juce::Justification::centredRight);
 
     // ---- PERFORMANCE CONTROL STRIP (x=16..1264, y=582..616) ----
-    drawPanelFrame ({ 16, 582, getWidth() - 32, 34 }, kColPanelBg, 5.0f);
+    drawPanelFrame ({ 16, 582, kBaseWidth - 32, 34 }, kColPanelBg, 5.0f);
     g.setColour (kColBorderSubtle);
     g.drawVerticalLine (432, 588.0f, 610.0f);
     g.drawVerticalLine (848, 588.0f, 610.0f);
@@ -3974,31 +4062,42 @@ void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (kColEmerald);
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.5f, juce::Font::bold));
     g.drawText (juce::String (static_cast<int> (std::round (curEff.afterTouch * 127.0f))), 1184, 583, 36, 32, juce::Justification::centredRight);
+}
 
-    // Drag-and-drop overlay
+void CZ1AudioProcessorEditor::paintContentOverlay (juce::Graphics& g)
+{
     if (isDraggingFile)
     {
         g.setColour (juce::Colour (0xd8021920));
         g.fillAll();
         g.setColour (kColCyan);
-        g.drawRoundedRectangle (12.0f, 12.0f, static_cast<float> (getWidth() - 24), static_cast<float> (getHeight() - 24), 8.0f, 2.5f);
+        g.drawRoundedRectangle (12.0f, 12.0f, static_cast<float> (kBaseWidth - 24), static_cast<float> (kBaseHeight - 24), 8.0f, 2.5f);
         g.setFont (juce::FontOptions (22.0f, juce::Font::bold));
-        g.drawText ("DROP .SYX / .BIN BANK, .XML PRESET OR .WAV WAVETABLE", 0, getHeight() / 2 - 20, getWidth(), 32, juce::Justification::centred);
+        g.drawText ("DROP .SYX / .BIN BANK, .XML PRESET OR .WAV WAVETABLE", 0, kBaseHeight / 2 - 20, kBaseWidth, 32, juce::Justification::centred);
     }
 }
 
 void CZ1AudioProcessorEditor::resized()
 {
-    // Top Header Controls (width = 1280)
-    presetLabel.setBounds      (290, 12, 310, 16);
-    presetSelector.setBounds   (290, 30, 310, 28);
-    loadSyxButton.setBounds    (608, 30, 84, 28);
-    saveSyxButton.setBounds    (698, 30, 84, 28);
-    loadPresetButton.setBounds (792, 30, 64, 28);
-    savePresetButton.setBounds (862, 30, 64, 28);
-    initBankButton.setBounds   (936, 30, 80, 28);
-    volumeLabel.setBounds      (1040, 12, 222, 16);
-    volumeSlider.setBounds     (1040, 34, 172, 20);
+    contentComponent.setBounds (0, 0, kBaseWidth, kBaseHeight);
+    contentComponent.setTransform (juce::AffineTransform::scale (currentUiScale));
+    layoutContent();
+}
+
+void CZ1AudioProcessorEditor::layoutContent()
+{
+    // Top Header Controls (logical width = 1280)
+    presetLabel.setBounds      (232, 12, 288, 16);
+    presetSelector.setBounds   (232, 30, 288, 28);
+    loadSyxButton.setBounds    (528, 30, 82, 28);
+    saveSyxButton.setBounds    (616, 30, 82, 28);
+    loadPresetButton.setBounds (708, 30, 62, 28);
+    savePresetButton.setBounds (776, 30, 62, 28);
+    initBankButton.setBounds   (848, 30, 78, 28);
+    volumeLabel.setBounds      (944, 12, 222, 16);
+    volumeSlider.setBounds     (944, 34, 172, 20);
+    uiScaleLabel.setBounds     (1180, 12, 84, 16);
+    uiScaleSelector.setBounds  (1180, 30, 84, 28);
 
     // Column 1: EFFECT Section
     effectPortamentoBtn.setBounds (32,  132, 73, 48);
@@ -4076,5 +4175,5 @@ void CZ1AudioProcessorEditor::resized()
 
     // Bottom 88-Key Piano Keyboard (52 white keys * 21px = 1092px)
     const int kbdW = 1094;
-    keyboardComponent.setBounds ((getWidth() - kbdW) / 2, 624, kbdW, 78);
+    keyboardComponent.setBounds ((kBaseWidth - kbdW) / 2, 624, kbdW, 78);
 }

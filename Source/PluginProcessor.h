@@ -68,6 +68,9 @@ public:
     juce::AudioProcessorValueTreeState& getVTS() { return parameters; }
     uint64_t getStateRevision() const { return stateRevision.load(); }
 
+    float getUiScale() const noexcept { return uiScale.load(); }
+    void setUiScale (float newScale) noexcept { uiScale.store (juce::jlimit (0.7f, 2.0f, newScale)); }
+
     static constexpr int kScopeBufferSize = 1024;
     void copyScopeSamples (float* dest, int numSamples) const noexcept;
 
@@ -95,6 +98,7 @@ private:
     std::atomic<float>* wt1PositionParam = nullptr;
     std::atomic<float>* wt2PositionParam = nullptr;
     std::atomic<uint64_t> stateRevision { 0 };
+    std::atomic<float> uiScale { 1.0f };
 
     std::array<float, kScopeBufferSize> scopeBuffer {};
     std::atomic<int> scopeWritePos { 0 };
