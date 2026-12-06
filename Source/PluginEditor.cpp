@@ -3618,12 +3618,12 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
     switch (currentScreen)
     {
         case LcdScreen::Default:
-            return { pad16 ("*INTERNAL*  " + juce::String (preset.slot)),
+            return { pad16 ("            " + juce::String (preset.slot)),
                      pad16 (juce::String (preset.name).toUpperCase()),
                      -1, 0, 0 };
 
         case LcdScreen::Name:
-            return { pad16 ("*NAME*      " + juce::String (preset.slot)),
+            return { pad16 ("NAME        " + juce::String (preset.slot)),
                      pad16 (juce::String (preset.name).toUpperCase()),
                      1, std::clamp (cursorField, 0, 15), 1 };
 
