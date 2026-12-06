@@ -428,6 +428,7 @@ CZ1AudioProcessorEditor::CZ1LookAndFeel::CZ1LookAndFeel()
 {
     setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff0e131d));
     setColour (juce::PopupMenu::textColourId, kColTextPrimary);
+    setColour (juce::PopupMenu::headerTextColourId, kColCyan);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff12414f));
     setColour (juce::PopupMenu::highlightedTextColourId, juce::Colours::white);
 }
@@ -633,20 +634,6 @@ void CZ1AudioProcessorEditor::CZ1LookAndFeel::drawComboBox (juce::Graphics& g, i
     chevron.lineTo (cx + 4.0f, cy - 2.0f);
     g.setColour (kColCyan);
     g.strokePath (chevron, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-}
-
-juce::Font CZ1AudioProcessorEditor::CZ1LookAndFeel::getComboBoxFont (juce::ComboBox& box)
-{
-    const float fontSize = (box.getWidth() <= 100)
-        ? 12.0f
-        : juce::jmin (14.0f, static_cast<float> (box.getHeight()) * 0.56f);
-    return juce::Font (juce::FontOptions (fontSize, juce::Font::bold));
-}
-
-void CZ1AudioProcessorEditor::CZ1LookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
-{
-    label.setBounds (4, 1, box.getWidth() - 24, box.getHeight() - 2);
-    label.setFont (getComboBoxFont (box));
 }
 
 // ==============================================================================
@@ -2209,38 +2196,10 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     volumeSlider.setDoubleClickReturnValue (true, 0.85);
     volumeSlider.setColour (juce::Slider::thumbColourId, kColCyan);
     volumeSlider.setWantsKeyboardFocus (false);
-    volumeSlider.onValueChange = [this]() { contentComponent.repaint (944, 26, 232, 36); };
+    volumeSlider.onValueChange = [this]() { contentComponent.repaint (1036, 26, 232, 36); };
     contentComponent.addAndMakeVisible (volumeSlider);
     volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "volume", volumeSlider);
-
-    uiScaleLabel.setText ("UI SCALE", juce::dontSendNotification);
-    uiScaleLabel.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-    uiScaleLabel.setColour (juce::Label::textColourId, kColCyan);
-    contentComponent.addAndMakeVisible (uiScaleLabel);
-
-    for (int i = 0; i < static_cast<int> (kUiScalePresets.size()); ++i)
-    {
-        const int pct = juce::roundToInt (kUiScalePresets[static_cast<size_t> (i)] * 100.0f);
-        uiScaleSelector.addItem (juce::String (pct) + "%", i + 1);
-    }
-    uiScaleSelector.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff0c1119));
-    uiScaleSelector.setColour (juce::ComboBox::textColourId, kColCyanBright);
-    uiScaleSelector.setColour (juce::ComboBox::outlineColourId, kColCyan.withAlpha (0.7f));
-    uiScaleSelector.setJustificationType (juce::Justification::centredLeft);
-    uiScaleSelector.setTooltip ("Select GUI Zoom Scale (70% - 200%)");
-    uiScaleSelector.setWantsKeyboardFocus (false);
-    uiScaleSelector.onChange = [this]()
-    {
-        const int idx = uiScaleSelector.getSelectedItemIndex();
-        if (idx >= 0 && idx < static_cast<int> (kUiScalePresets.size()))
-        {
-            if (inlineEditActive)
-                finishInlineEdit (true);
-            applyUiScale (kUiScalePresets[static_cast<size_t> (idx)], true);
-        }
-    };
-    contentComponent.addAndMakeVisible (uiScaleSelector);
 
     // ---- Column 1: EFFECT Section ----
     auto setupEffectBtn = [this] (juce::TextButton& b, LcdScreen target)
@@ -2767,6 +2726,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
 CZ1AudioProcessorEditor::~CZ1AudioProcessorEditor()
 {
     stopTimer();
+    juce::PopupMenu::dismissAllActiveMenus();
     setLookAndFeel (nullptr);
 }
 
@@ -2839,10 +2799,10 @@ void CZ1AudioProcessorEditor::syncKeyboardFocusForScreen()
 bool CZ1AudioProcessorEditor::findInlineTargetAt (juce::Point<int> pos, InlineEditableTarget& outTarget) const
 {
     // 0. Header VOLUME & Effect CHORUS DEPTH decimal readouts (0.00..1.00)
-    const juce::Rectangle<int> volHit (1118, 32, 48, 24);
+    const juce::Rectangle<int> volHit (1214, 32, 48, 24);
     if (volHit.contains (pos))
     {
-        outTarget = { const_cast<juce::Slider*> (&volumeSlider), volHit, { 1118, 35, 48, 18 }, InlineValueMode::Decimal };
+        outTarget = { const_cast<juce::Slider*> (&volumeSlider), volHit, { 1214, 35, 48, 18 }, InlineValueMode::Decimal };
         return true;
     }
 
@@ -3302,6 +3262,14 @@ void CZ1AudioProcessorEditor::onInitToneClicked()
 
 void CZ1AudioProcessorEditor::handleContentMouseDown (const juce::MouseEvent& event)
 {
+    if (getLogoMenuBounds().contains (event.getPosition()))
+    {
+        if (inlineEditActive)
+            finishInlineEdit (true);
+        showUiScaleMenu();
+        return;
+    }
+
     InlineEditableTarget target;
     if (findInlineTargetAt (event.getPosition(), target))
     {
@@ -3318,10 +3286,33 @@ void CZ1AudioProcessorEditor::handleContentMouseDown (const juce::MouseEvent& ev
 
 void CZ1AudioProcessorEditor::handleContentMouseMove (const juce::MouseEvent& event)
 {
+    const bool overLogo = getLogoMenuBounds().contains (event.getPosition());
+    if (overLogo != isLogoHovered)
+    {
+        isLogoHovered = overLogo;
+        contentComponent.repaint (getLogoMenuBounds().expanded (4));
+    }
+
+    if (overLogo)
+    {
+        contentComponent.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        return;
+    }
+
     InlineEditableTarget target;
     contentComponent.setMouseCursor (findInlineTargetAt (event.getPosition(), target)
                                          ? juce::MouseCursor::IBeamCursor
                                          : juce::MouseCursor::NormalCursor);
+}
+
+void CZ1AudioProcessorEditor::handleContentMouseExit()
+{
+    if (isLogoHovered)
+    {
+        isLogoHovered = false;
+        contentComponent.repaint (getLogoMenuBounds().expanded (4));
+    }
+    contentComponent.setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
 bool CZ1AudioProcessorEditor::keyPressed (const juce::KeyPress& key)
@@ -3675,19 +3666,6 @@ void CZ1AudioProcessorEditor::applyUiScale (float newScale, bool updateWindowSiz
     currentUiScale = clamped;
     audioProcessor.setUiScale (clamped);
 
-    int bestIdx = 3; // Default 100%
-    float bestDiff = 100.0f;
-    for (int i = 0; i < static_cast<int> (kUiScalePresets.size()); ++i)
-    {
-        const float diff = std::abs (kUiScalePresets[static_cast<size_t> (i)] - clamped);
-        if (diff < bestDiff)
-        {
-            bestDiff = diff;
-            bestIdx = i;
-        }
-    }
-    uiScaleSelector.setSelectedId (bestIdx + 1, juce::dontSendNotification);
-
     contentComponent.setBounds (0, 0, kBaseWidth, kBaseHeight);
     contentComponent.setTransform (juce::AffineTransform::scale (clamped));
 
@@ -3702,6 +3680,47 @@ void CZ1AudioProcessorEditor::applyUiScale (float newScale, bool updateWindowSiz
     }
 
     contentComponent.repaint();
+}
+
+void CZ1AudioProcessorEditor::showUiScaleMenu()
+{
+    int bestIdx = 3; // Default 100%
+    float bestDiff = 100.0f;
+    for (int i = 0; i < static_cast<int> (kUiScalePresets.size()); ++i)
+    {
+        const float diff = std::abs (kUiScalePresets[static_cast<size_t> (i)] - currentUiScale);
+        if (diff < bestDiff)
+        {
+            bestDiff = diff;
+            bestIdx = i;
+        }
+    }
+
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&customLookAndFeel);
+    menu.addSectionHeader ("UI SCALE");
+
+    for (int i = 0; i < static_cast<int> (kUiScalePresets.size()); ++i)
+    {
+        const int pct = juce::roundToInt (kUiScalePresets[static_cast<size_t> (i)] * 100.0f);
+        menu.addItem (i + 1, juce::String (pct) + "%", true, i == bestIdx);
+    }
+
+    const auto logoScreenArea = contentComponent.localAreaToGlobal (getLogoMenuBounds());
+    const auto options = juce::PopupMenu::Options()
+                             .withTargetScreenArea (logoScreenArea)
+                             .withMinimumWidth (120);
+
+    juce::Component::SafePointer<CZ1AudioProcessorEditor> safeThis (this);
+    menu.showMenuAsync (options, [safeThis] (int result)
+    {
+        if (safeThis == nullptr || result <= 0)
+            return;
+
+        const int idx = result - 1;
+        if (idx >= 0 && idx < static_cast<int> (kUiScalePresets.size()))
+            safeThis->applyUiScale (kUiScalePresets[static_cast<size_t> (idx)], true);
+    });
 }
 
 void CZ1AudioProcessorEditor::paint (juce::Graphics& g)
@@ -3726,13 +3745,21 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
     g.setColour (juce::Colour (0xff1e2635));
     g.drawHorizontalLine (74, 0.0f, static_cast<float> (kBaseWidth));
 
-    // Outlined Geometric CZ-2027 Logo
+    // Outlined Geometric CZ-2027 Logo (click to open UI Scale menu)
+    if (isLogoHovered)
+    {
+        const auto logoHoverRect = getLogoMenuBounds().toFloat();
+        g.setColour (kColCyan.withAlpha (0.09f));
+        g.fillRoundedRectangle (logoHoverRect, 5.0f);
+        g.setColour (kColCyan.withAlpha (0.42f));
+        g.drawRoundedRectangle (logoHoverRect.reduced (0.5f), 5.0f, 1.0f);
+    }
     drawCz2027OutlineLogo (g, { 18.0f, 25.0f, 196.0f, 30.0f });
 
     // Master Volume numeric readout (unified with other sliders)
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 10.5f, juce::Font::bold));
     g.setColour (kColCyanBright);
-    g.drawText (juce::String (volumeSlider.getValue(), 2), 1120, 34, 46, 20, juce::Justification::centredRight);
+    g.drawText (juce::String (volumeSlider.getValue(), 2), 1216, 34, 46, 20, juce::Justification::centredRight);
 
     CZ1PresetDef curPreset;
     CZ1Engine::EffectSettings curEff;
@@ -4087,17 +4114,15 @@ void CZ1AudioProcessorEditor::resized()
 void CZ1AudioProcessorEditor::layoutContent()
 {
     // Top Header Controls (logical width = 1280)
-    presetLabel.setBounds      (232, 12, 288, 16);
-    presetSelector.setBounds   (232, 30, 288, 28);
-    loadSyxButton.setBounds    (528, 30, 82, 28);
-    saveSyxButton.setBounds    (616, 30, 82, 28);
-    loadPresetButton.setBounds (708, 30, 62, 28);
-    savePresetButton.setBounds (776, 30, 62, 28);
-    initBankButton.setBounds   (848, 30, 78, 28);
-    volumeLabel.setBounds      (944, 12, 222, 16);
-    volumeSlider.setBounds     (944, 34, 172, 20);
-    uiScaleLabel.setBounds     (1180, 12, 84, 16);
-    uiScaleSelector.setBounds  (1180, 30, 84, 28);
+    presetLabel.setBounds      (290, 12, 310, 16);
+    presetSelector.setBounds   (290, 30, 310, 28);
+    loadSyxButton.setBounds    (608, 30, 84, 28);
+    saveSyxButton.setBounds    (698, 30, 84, 28);
+    loadPresetButton.setBounds (792, 30, 64, 28);
+    savePresetButton.setBounds (862, 30, 64, 28);
+    initBankButton.setBounds   (936, 30, 80, 28);
+    volumeLabel.setBounds      (1040, 12, 222, 16);
+    volumeSlider.setBounds     (1040, 34, 172, 20);
 
     // Column 1: EFFECT Section
     effectPortamentoBtn.setBounds (32,  132, 73, 48);

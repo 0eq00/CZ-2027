@@ -91,8 +91,6 @@ private:
         void drawComboBox (juce::Graphics& g, int width, int height, bool isButtonDown,
                            int buttonX, int buttonY, int buttonW, int buttonH,
                            juce::ComboBox& box) override;
-        juce::Font getComboBoxFont (juce::ComboBox& box) override;
-        void positionComboBoxText (juce::ComboBox& box, juce::Label& label) override;
     };
 
     class ScaledContentComponent : public juce::Component
@@ -104,6 +102,7 @@ private:
         void paintOverChildren (juce::Graphics& g) override { owner.paintContentOverlay (g); }
         void mouseDown (const juce::MouseEvent& e) override { owner.handleContentMouseDown (e); }
         void mouseMove (const juce::MouseEvent& e) override { owner.handleContentMouseMove (e); }
+        void mouseExit (const juce::MouseEvent&) override   { owner.handleContentMouseExit(); }
 
     private:
         CZ1AudioProcessorEditor& owner;
@@ -306,12 +305,16 @@ private:
         0.70f, 0.80f, 0.90f, 1.00f, 1.10f, 1.20f, 1.30f, 1.40f, 1.50f, 1.75f, 2.00f
     }};
 
+    static juce::Rectangle<int> getLogoMenuBounds() noexcept { return { 12, 16, 208, 48 }; }
+
     void applyUiScale (float newScale, bool updateWindowSize = true);
+    void showUiScaleMenu();
     void layoutContent();
     void paintContent (juce::Graphics& g);
     void paintContentOverlay (juce::Graphics& g);
     void handleContentMouseDown (const juce::MouseEvent& event);
     void handleContentMouseMove (const juce::MouseEvent& event);
+    void handleContentMouseExit();
 
     void styleHardwareButton (juce::TextButton& btn, bool active = false);
     void syncKeyboardFocusForScreen();
@@ -334,8 +337,6 @@ private:
     juce::TextButton initBankButton   { "Init Bank" };
     juce::Label      volumeLabel;
     juce::Slider     volumeSlider;
-    juce::Label      uiScaleLabel;
-    juce::ComboBox   uiScaleSelector;
 
     // Column 1: EFFECT Section
     juce::TextButton   effectPortamentoBtn { "PORTA-\nMENTO" };
@@ -432,6 +433,7 @@ private:
     juce::String lastBankName;
     CZ1Engine::EffectSettings lastObservedEffect;
     float currentUiScale = 1.0f;
+    bool isLogoHovered = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CZ1AudioProcessorEditor)
 };
