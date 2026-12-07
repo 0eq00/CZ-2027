@@ -33,7 +33,7 @@ FetchContent_MakeAvailable(clap-juce-extensions)
 
 juce_add_plugin(CZ2027
     COMPANY_NAME                "0eq00"
-    COMPANY_WEBSITE             "https://github.com"
+    COMPANY_WEBSITE             "https://github.com/0eq00"
     BUNDLE_ID                   "com.0eq00.cz2027"
     IS_SYNTH                    TRUE
     NEEDS_MIDI_INPUT            TRUE
@@ -41,7 +41,7 @@ juce_add_plugin(CZ2027
     IS_MIDI_EFFECT              FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD     FALSE
-    PLUGIN_MANUFACTURER_CODE    0eq0
+    PLUGIN_MANUFACTURER_CODE    Manu
     PLUGIN_CODE                 Z27o
     FORMATS                     VST3 Standalone
     PRODUCT_NAME                "CZ-2027"
