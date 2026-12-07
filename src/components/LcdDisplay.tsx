@@ -68,7 +68,7 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <span className="font-lcd text-[13px] font-bold tracking-[0.2em] text-cyan-300">
-              *NAME* {preset.slot}
+              NAME {preset.slot}
             </span>
             <button
               type="button"
@@ -358,7 +358,7 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
     return (
       <div className="flex flex-col justify-center gap-1 py-0.5">
         <div className="flex items-center justify-between font-lcd text-[16px] font-bold tracking-[0.26em] text-cyan-300 drop-shadow-[0_0_6px_rgba(34,211,238,0.45)]">
-          <span>*INTERNAL*</span>
+          <span aria-hidden="true">&nbsp;</span>
           <span className="text-cyan-200">{preset.slot}</span>
         </div>
         <div className="font-lcd text-[16px] font-bold tracking-[0.26em] text-cyan-300 drop-shadow-[0_0_6px_rgba(34,211,238,0.45)] truncate uppercase">
