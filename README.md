@@ -10,6 +10,8 @@ Click the image below to play the Demo Song.
 ### New Function
 - "DCW1 Depth Offset" and "DCW2 Depth Offset" have been added as parameters for DAW automation and MIDI control.
 - Added external wavetable support (Vital/Serum compatible WAV) with Phase Distortion modulation.
+- Added a JP-8000-style Unison (Super SAW) engine with up to 7 voices, Detune, Stereo Spread, Wavetable Spread, and Center/Side Mix controls (expanded to 64-voice polyphony).
+
 
 ## License & Credits
 
