@@ -2214,6 +2214,11 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
                     mwPage = (mwPage + 1) % 3;
                     cursorField = 0;
                 }
+                else if (target == LcdScreen::EffectUnison)
+                {
+                    unisonPage = (unisonPage + 1) % 4;
+                    cursorField = 0;
+                }
                 else
                 {
                     currentScreen = LcdScreen::Default;
@@ -2224,6 +2229,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
                 currentScreen = target;
                 cursorField = 0;
                 if (target == LcdScreen::EffectMwAt) mwPage = 0;
+                if (target == LcdScreen::EffectUnison) unisonPage = 0;
             }
             updateLcdInlineControls();
             syncKeyboardFocusForScreen();
@@ -2236,6 +2242,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     setupEffectBtn (effectGlideBtn,      LcdScreen::EffectGlide);
     setupEffectBtn (effectBendRangeBtn,  LcdScreen::EffectBendRange);
     setupEffectBtn (effectMwAtBtn,       LcdScreen::EffectMwAt);
+    setupEffectBtn (effectUnisonBtn,     LcdScreen::EffectUnison);
 
     const auto initEff = audioProcessor.getEngine().getEffectSettings();
     lastObservedEffect = initEff;
@@ -2299,7 +2306,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
     chorusDepthSlider.setDoubleClickReturnValue (true, 0.40);
     chorusDepthSlider.setColour (juce::Slider::thumbColourId, kColCyan);
     chorusDepthSlider.setWantsKeyboardFocus (false);
-    chorusDepthSlider.onValueChange = [this]() { contentComponent.repaint (28, 494, 162, 32); };
+    chorusDepthSlider.onValueChange = [this]() { contentComponent.repaint (28, 502, 162, 32); };
     contentComponent.addAndMakeVisible (chorusDepthSlider);
     chorusDepthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         p.getVTS(), "chorusDepth", chorusDepthSlider);
@@ -2806,10 +2813,10 @@ bool CZ1AudioProcessorEditor::findInlineTargetAt (juce::Point<int> pos, InlineEd
         return true;
     }
 
-    const juce::Rectangle<int> chorusHit (146, 498, 42, 24);
+    const juce::Rectangle<int> chorusHit (146, 506, 42, 24);
     if (chorusHit.contains (pos))
     {
-        outTarget = { const_cast<juce::Slider*> (&chorusDepthSlider), chorusHit, { 144, 501, 44, 18 }, InlineValueMode::Decimal };
+        outTarget = { const_cast<juce::Slider*> (&chorusDepthSlider), chorusHit, { 144, 509, 44, 18 }, InlineValueMode::Decimal };
         return true;
     }
 
@@ -2935,10 +2942,12 @@ void CZ1AudioProcessorEditor::updateLcdInlineControls()
     const bool showAdjust = (currentScreen == LcdScreen::EffectPortamento ||
                              currentScreen == LcdScreen::EffectGlide ||
                              currentScreen == LcdScreen::EffectBendRange ||
-                             currentScreen == LcdScreen::EffectMwAt);
+                             currentScreen == LcdScreen::EffectMwAt ||
+                             currentScreen == LcdScreen::EffectUnison);
     const bool showNext   = (currentScreen == LcdScreen::EffectPortamento ||
                              currentScreen == LcdScreen::EffectGlide ||
-                             currentScreen == LcdScreen::EffectMwAt);
+                             currentScreen == LcdScreen::EffectMwAt ||
+                             currentScreen == LcdScreen::EffectUnison);
     const bool showHome   = (currentScreen != LcdScreen::Default);
 
     lcdDecBtn.setVisible (showAdjust);
@@ -2948,6 +2957,8 @@ void CZ1AudioProcessorEditor::updateLcdInlineControls()
 
     if (currentScreen == LcdScreen::EffectMwAt)
         lcdNextBtn.setButtonText ("PG " + juce::String (mwPage + 1) + "/3");
+    else if (currentScreen == LcdScreen::EffectUnison)
+        lcdNextBtn.setButtonText ("PG " + juce::String (unisonPage + 1) + "/4");
     else
         lcdNextBtn.setButtonText ("FIELD");
 
@@ -3092,6 +3103,45 @@ void CZ1AudioProcessorEditor::syncControlsFromEngine()
 
 void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
 {
+    if (currentScreen == LcdScreen::EffectUnison)
+    {
+        auto& vts = audioProcessor.getVTS();
+        if (unisonPage == 0)
+        {
+            if (auto* p = vts.getParameter ("unisonVoices"))
+            {
+                const int cur = static_cast<int> (std::round (p->convertFrom0to1 (p->getValue())));
+                const int next = std::clamp (cur + delta, 1, 7);
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 (static_cast<float> (next)));
+                p->endChangeGesture();
+                const juce::ScopedLock sl (audioProcessor.getEngineLock());
+                audioProcessor.getEngine().setUnisonVoices (next);
+            }
+        }
+        else
+        {
+            const char* paramId = (unisonPage == 1) ? "unisonDetune"
+                                : (unisonPage == 2) ? "unisonSpread"
+                                                    : "unisonWtSpread";
+            if (auto* p = vts.getParameter (paramId))
+            {
+                const int cur0to99 = std::clamp (static_cast<int> (std::round (p->convertFrom0to1 (p->getValue()) * 99.0f)), 0, 99);
+                const int next0to99 = std::clamp (cur0to99 + delta, 0, 99);
+                const float nextNorm = static_cast<float> (next0to99) / 99.0f;
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 (nextNorm));
+                p->endChangeGesture();
+                const juce::ScopedLock sl (audioProcessor.getEngineLock());
+                if (unisonPage == 1)      audioProcessor.getEngine().setUnisonDetune (nextNorm);
+                else if (unisonPage == 2) audioProcessor.getEngine().setUnisonSpread (nextNorm);
+                else                      audioProcessor.getEngine().setUnisonWtSpread (nextNorm);
+            }
+        }
+        repaint();
+        return;
+    }
+
     const juce::ScopedLock sl (audioProcessor.getEngineLock());
     auto& engine = audioProcessor.getEngine();
     auto eff = engine.getEffectSettings();
@@ -3126,6 +3176,12 @@ void CZ1AudioProcessorEditor::cycleEffectField()
     if (currentScreen == LcdScreen::EffectMwAt)
     {
         mwPage = (mwPage + 1) % 3;
+        cursorField = 0;
+        updateLcdInlineControls();
+    }
+    else if (currentScreen == LcdScreen::EffectUnison)
+    {
+        unisonPage = (unisonPage + 1) % 4;
         cursorField = 0;
         updateLcdInlineControls();
     }
@@ -3539,6 +3595,10 @@ void CZ1AudioProcessorEditor::timerCallback()
     PresetLine curLineCopy;
     int curLineMode = 0;
     float dcwOff = 0.0f;
+    int curUnisonVoices = 1;
+    float curUnisonDetune = 0.25f;
+    float curUnisonSpread = 0.50f;
+    float curUnisonWtSpread = 0.0f;
     {
         const juce::ScopedLock sl (audioProcessor.getEngineLock());
         const auto& eng = audioProcessor.getEngine();
@@ -3547,7 +3607,20 @@ void CZ1AudioProcessorEditor::timerCallback()
         curLineMode = p.lineMode;
         curLineCopy = p.lines[activeLine];
         dcwOff = (activeLine == 0 || p.lineMode == 2) ? eng.getDcw1DepthOffset() : eng.getDcw2DepthOffset();
+        curUnisonVoices   = eng.getUnisonVoices();
+        curUnisonDetune   = eng.getUnisonDetune();
+        curUnisonSpread   = eng.getUnisonSpread();
+        curUnisonWtSpread = eng.getUnisonWtSpread();
     }
+
+    if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonVoices"))
+        curUnisonVoices = static_cast<int> (std::round (p->load()));
+    if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonDetune"))
+        curUnisonDetune = p->load();
+    if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonSpread"))
+        curUnisonSpread = p->load();
+    if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonWtSpread"))
+        curUnisonWtSpread = p->load();
 
     waveformMonitor.setActiveLineContext (activeLine, curLineMode, curLineCopy, dcwOff);
     waveformMonitor.tick();
@@ -3568,6 +3641,12 @@ void CZ1AudioProcessorEditor::timerCallback()
     if (glideToggle.getToggleState() != curEff.glideOn)
         glideToggle.setToggleState (curEff.glideOn, juce::dontSendNotification);
 
+    const bool unisonChanged =
+        curUnisonVoices != lastObservedUnisonVoices ||
+        std::abs (curUnisonDetune - lastObservedUnisonDetune) > 0.002f ||
+        std::abs (curUnisonSpread - lastObservedUnisonSpread) > 0.002f ||
+        std::abs (curUnisonWtSpread - lastObservedUnisonWtSpread) > 0.002f;
+
     const bool effectChanged =
         curEff.modulationOn       != lastObservedEffect.modulationOn ||
         curEff.portamentoOn       != lastObservedEffect.portamentoOn ||
@@ -3583,17 +3662,26 @@ void CZ1AudioProcessorEditor::timerCallback()
         curEff.ampAfterTouchRange != lastObservedEffect.ampAfterTouchRange ||
         std::abs (curEff.pitchBend  - lastObservedEffect.pitchBend)  > 0.002f ||
         std::abs (curEff.modWheel   - lastObservedEffect.modWheel)   > 0.002f ||
-        std::abs (curEff.afterTouch - lastObservedEffect.afterTouch) > 0.002f;
+        std::abs (curEff.afterTouch - lastObservedEffect.afterTouch) > 0.002f ||
+        unisonChanged;
 
     if (fullSyncNeeded)
     {
         syncControlsFromEngine();
         lastObservedEffect = curEff;
+        lastObservedUnisonVoices   = curUnisonVoices;
+        lastObservedUnisonDetune   = curUnisonDetune;
+        lastObservedUnisonSpread   = curUnisonSpread;
+        lastObservedUnisonWtSpread = curUnisonWtSpread;
         repaint();
     }
     else if (effectChanged)
     {
         lastObservedEffect = curEff;
+        lastObservedUnisonVoices   = curUnisonVoices;
+        lastObservedUnisonDetune   = curUnisonDetune;
+        lastObservedUnisonSpread   = curUnisonSpread;
+        lastObservedUnisonWtSpread = curUnisonWtSpread;
         repaint();
     }
     else if (currentScreen == LcdScreen::Default)
@@ -3651,6 +3739,28 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
             if (mwPage == 1)
                 return { pad16 ("MOD.AFTER TOUCH"), pad16 ("    DEPTH=" + fmt2 (eff.modAfterTouchDepth)), 1, 10, 2 };
             return { pad16 ("AMP.AFTER TOUCH"), pad16 ("    RANGE=" + fmt2 (eff.ampAfterTouchRange)), 1, 10, 2 };
+
+        case LcdScreen::EffectUnison:
+        {
+            const auto& vts = audioProcessor.getVTS();
+            const int voices = (vts.getRawParameterValue ("unisonVoices") != nullptr)
+                ? std::clamp (static_cast<int> (std::round (vts.getRawParameterValue ("unisonVoices")->load())), 1, 7)
+                : engine.getUnisonVoices();
+            const int detune0to99 = std::clamp (static_cast<int> (std::round (
+                ((vts.getRawParameterValue ("unisonDetune") != nullptr) ? vts.getRawParameterValue ("unisonDetune")->load() : engine.getUnisonDetune()) * 99.0f)), 0, 99);
+            const int spread0to99 = std::clamp (static_cast<int> (std::round (
+                ((vts.getRawParameterValue ("unisonSpread") != nullptr) ? vts.getRawParameterValue ("unisonSpread")->load() : engine.getUnisonSpread()) * 99.0f)), 0, 99);
+            const int wtSpread0to99 = std::clamp (static_cast<int> (std::round (
+                ((vts.getRawParameterValue ("unisonWtSpread") != nullptr) ? vts.getRawParameterValue ("unisonWtSpread")->load() : engine.getUnisonWtSpread()) * 99.0f)), 0, 99);
+
+            if (unisonPage == 0)
+                return { pad16 ("     UNISON"), pad16 ("   VOICES = " + juce::String (voices)), 1, 12, 1 };
+            if (unisonPage == 1)
+                return { pad16 ("     UNISON"), pad16 ("   DETUNE = " + fmt2 (detune0to99)), 1, 12, 2 };
+            if (unisonPage == 2)
+                return { pad16 ("     UNISON"), pad16 ("   SPREAD = " + fmt2 (spread0to99)), 1, 12, 2 };
+            return { pad16 ("     UNISON"), pad16 (" WT SPREAD = " + fmt2 (wtSpread0to99)), 1, 13, 2 };
+        }
     }
 
     return { pad16 ("CASIO CZ-1"), pad16 (""), -1, 0, 0 };
@@ -3766,19 +3876,24 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
     CZ1Engine::DetuneParams curDet;
     LcdDisplayState lcd;
     int activeVoices = 0;
+    int curUnisonVoices = 1;
     float dcw1Off = 0.0f;
     float dcw2Off = 0.0f;
     {
         const juce::ScopedLock sl (audioProcessor.getEngineLock());
         const auto& engine = audioProcessor.getEngine();
-        curPreset    = engine.getCurrentPresetDef();
-        curEff       = engine.getEffectSettings();
-        curDet       = engine.getCurrentDetune();
-        activeVoices = engine.getActiveVoiceCount();
-        dcw1Off      = engine.getDcw1DepthOffset();
-        dcw2Off      = engine.getDcw2DepthOffset();
-        lcd          = buildLcdState();
+        curPreset       = engine.getCurrentPresetDef();
+        curEff          = engine.getEffectSettings();
+        curDet          = engine.getCurrentDetune();
+        activeVoices    = engine.getActiveVoiceCount();
+        curUnisonVoices = engine.getUnisonVoices();
+        dcw1Off         = engine.getDcw1DepthOffset();
+        dcw2Off         = engine.getDcw2DepthOffset();
+        lcd             = buildLcdState();
     }
+
+    if (const auto* uvParam = audioProcessor.getVTS().getRawParameterValue ("unisonVoices"))
+        curUnisonVoices = std::clamp (static_cast<int> (std::round (uvParam->load())), 1, 7);
 
     auto drawPanelFrame = [&g] (juce::Rectangle<int> r, juce::Colour bg, float radius = 6.0f)
     {
@@ -3802,22 +3917,25 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
     drawPanelFrame ({ 16, 82, 186, 492 }, kColPanelBg);
     drawBlackBadge (24, 90, 74, 18, "EFFECT");
 
-    // 2x2 Effect Matrix Box + LEDs
-    drawPanelFrame ({ 24, 114, 170, 152 }, kColRecessBg, 5.0f);
-    drawLed (g, { 57,  122, 24, 5 }, currentScreen == LcdScreen::EffectPortamento);
-    drawLed (g, { 137, 122, 24, 5 }, currentScreen == LcdScreen::EffectGlide);
-    drawLed (g, { 57,  192, 24, 5 }, currentScreen == LcdScreen::EffectBendRange);
-    drawLed (g, { 137, 192, 24, 5 }, currentScreen == LcdScreen::EffectMwAt);
+    // 2x2 Effect Matrix + UNISON Row Box + LEDs
+    drawPanelFrame ({ 24, 113, 170, 176 }, kColRecessBg, 5.0f);
+    drawLed (g, { 57,  120, 24, 5 }, currentScreen == LcdScreen::EffectPortamento);
+    drawLed (g, { 137, 120, 24, 5 }, currentScreen == LcdScreen::EffectGlide);
+    drawLed (g, { 57,  179, 24, 5 }, currentScreen == LcdScreen::EffectBendRange);
+    drawLed (g, { 137, 179, 24, 5 }, currentScreen == LcdScreen::EffectMwAt);
+    drawLed (g, { 97,  238, 24, 5 },
+             currentScreen == LcdScreen::EffectUnison || curUnisonVoices > 1,
+             currentScreen == LcdScreen::EffectUnison ? juce::Colour (0xffef4444) : kColCyan);
 
     // Performance Checkboxes + Chorus Depth Box
-    drawPanelFrame ({ 24, 274, 170, 290 }, kColRecessBg, 5.0f);
+    drawPanelFrame ({ 24, 296, 170, 268 }, kColRecessBg, 5.0f);
     g.setColour (kColBorderSubtle);
-    g.drawHorizontalLine (466, 34.0f, 184.0f);
+    g.drawHorizontalLine (474, 34.0f, 184.0f);
 
     // Chorus Depth numeric readout (unified with other sliders)
     g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::bold));
     g.setColour (kColCyanBright);
-    g.drawText (juce::String (chorusDepthSlider.getValue(), 2), 148, 500, 38, 20, juce::Justification::centredRight);
+    g.drawText (juce::String (chorusDepthSlider.getValue(), 2), 148, 508, 38, 20, juce::Justification::centredRight);
 
     // ---- COLUMN 2: LCD + ENVELOPE + WAVEFORM MONITOR (x=212..588, y=82..574) ----
     drawPanelFrame ({ 212, 82, 376, 492 }, kColPanelBg);
@@ -3867,8 +3985,10 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
     if (currentScreen == LcdScreen::Default)
     {
         const juce::String voiceSuffix = curEff.soloOn
-            ? " / 1 MONO"
-            : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 8 SINGLE" : " / 8 DUAL");
+            ? (curUnisonVoices > 1 ? (" / " + juce::String (curUnisonVoices) + " MONO U" + juce::String (curUnisonVoices)) : " / 1 MONO")
+            : (curUnisonVoices > 1
+                ? (" / 32 U" + juce::String (curUnisonVoices))
+                : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 32 SINGLE" : " / 32 DUAL"));
         const juce::String voicesStr = "VOICES ACTIVE: " + juce::String (activeVoices) + voiceSuffix;
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::bold));
         g.setColour (activeVoices > 0 ? kColCyanBright : kColCyan.withAlpha (0.78f));
@@ -4124,18 +4244,19 @@ void CZ1AudioProcessorEditor::layoutContent()
     volumeSlider.setBounds     (1040, 34, 172, 20);
 
     // Column 1: EFFECT Section
-    effectPortamentoBtn.setBounds (32,  132, 73, 48);
-    effectGlideBtn.setBounds      (113, 132, 73, 48);
-    effectBendRangeBtn.setBounds  (32,  202, 73, 48);
-    effectMwAtBtn.setBounds       (113, 202, 73, 48);
+    effectPortamentoBtn.setBounds (32,  129, 73, 42);
+    effectGlideBtn.setBounds      (113, 129, 73, 42);
+    effectBendRangeBtn.setBounds  (32,  188, 73, 42);
+    effectMwAtBtn.setBounds       (113, 188, 73, 42);
+    effectUnisonBtn.setBounds     (32,  247, 154, 34);
 
-    soloToggle.setBounds          (34, 286, 150, 28);
-    modulationToggle.setBounds    (34, 320, 150, 28);
-    portamentoToggle.setBounds    (34, 354, 150, 28);
-    glideToggle.setBounds         (34, 388, 150, 28);
-    chorusButton.setBounds        (34, 422, 150, 28);
-    chorusDepthLabel.setBounds    (34, 478, 150, 16);
-    chorusDepthSlider.setBounds   (32, 500, 114, 20);
+    soloToggle.setBounds          (34, 306, 150, 26);
+    modulationToggle.setBounds    (34, 338, 150, 26);
+    portamentoToggle.setBounds    (34, 370, 150, 26);
+    glideToggle.setBounds         (34, 402, 150, 26);
+    chorusButton.setBounds        (34, 434, 150, 26);
+    chorusDepthLabel.setBounds    (34, 486, 150, 16);
+    chorusDepthSlider.setBounds   (32, 508, 114, 20);
 
     // Column 2: LCD Inline Controls + Envelope Editor + Waveform Monitor
     lcdDecBtn.setBounds  (400, 171, 24, 18);

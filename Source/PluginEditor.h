@@ -44,7 +44,8 @@ private:
         EffectPortamento,
         EffectGlide,
         EffectBendRange,
-        EffectMwAt
+        EffectMwAt,
+        EffectUnison
     };
 
     enum class EnvTarget
@@ -343,6 +344,7 @@ private:
     juce::TextButton   effectGlideBtn      { "GLIDE" };
     juce::TextButton   effectBendRangeBtn  { "BEND\nRANGE" };
     juce::TextButton   effectMwAtBtn       { "M.WHEEL\n/A.TOUCH" };
+    juce::TextButton   effectUnisonBtn     { "UNISON" };
     juce::ToggleButton soloToggle          { "SOLO" };
     juce::ToggleButton modulationToggle    { "MODULATION" };
     juce::ToggleButton portamentoToggle    { "PORTAMENTO" };
@@ -413,8 +415,9 @@ private:
 
     // Editor Interactive State
     LcdScreen currentScreen = LcdScreen::Default;
-    int activeLine = 0; // 0 = Line 1, 1 = Line 2
-    int mwPage = 0;     // 0 = MOD.WHEEL, 1 = MOD.AFTER TOUCH, 2 = AMP.AFTER TOUCH
+    int activeLine = 0;   // 0 = Line 1, 1 = Line 2
+    int mwPage = 0;       // 0 = MOD.WHEEL, 1 = MOD.AFTER TOUCH, 2 = AMP.AFTER TOUCH
+    int unisonPage = 0;   // 0 = VOICES, 1 = DETUNE, 2 = SPREAD, 3 = WT SPREAD
     int cursorField = 0;
 
     int flashTicks = 0;
@@ -432,6 +435,10 @@ private:
     uint64_t lastStateRevision = 0;
     juce::String lastBankName;
     CZ1Engine::EffectSettings lastObservedEffect;
+    int   lastObservedUnisonVoices = 1;
+    float lastObservedUnisonDetune = 0.25f;
+    float lastObservedUnisonSpread = 0.50f;
+    float lastObservedUnisonWtSpread = 0.0f;
     float currentUiScale = 1.0f;
     bool isLogoHovered = false;
 

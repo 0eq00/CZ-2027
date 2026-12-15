@@ -1,18 +1,23 @@
 import React, { useEffect, useRef } from 'react';
-import { CZ1PresetDef, EffectSettings, LcdScreenMode, VibratoDef, clamp } from '../synth/types';
+import { CZ1PresetDef, EffectSettings, LcdScreenMode, UnisonSettings, VibratoDef, clamp } from '../synth/types';
+import { InlineNumber } from './InlineNumber';
 
 interface LcdDisplayProps {
   preset: CZ1PresetDef;
   vibrato: VibratoDef;
   effect: EffectSettings;
+  unison: UnisonSettings;
   activeVoices: number;
   screen: LcdScreenMode;
   mwPage: number;
+  unisonPage: number;
   flashMessage: { line1: string; line2: string } | null;
   onChangeName: (name: string) => void;
   onChangeEffect: (patch: Partial<EffectSettings>) => void;
+  onChangeUnison: (patch: Partial<UnisonSettings>) => void;
   onChangeVibrato: (patch: Partial<VibratoDef>) => void;
   onChangeMwPage: (page: number) => void;
+  onChangeUnisonPage: (page: number) => void;
   onCloseScreen: () => void;
 }
 
@@ -23,14 +28,18 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
   preset,
   vibrato,
   effect,
+  unison,
   activeVoices,
   screen,
   mwPage,
+  unisonPage,
   flashMessage,
   onChangeName,
   onChangeEffect,
+  onChangeUnison,
   onChangeVibrato,
   onChangeMwPage,
+  onChangeUnisonPage,
   onCloseScreen,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -42,11 +51,12 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
     }
   }, [screen]);
 
+  const uniTag = unison.voices > 1 ? ` U${unison.voices}` : '';
   const voiceSuffix = effect.soloOn
-    ? '/ 1 MONO'
+    ? `/ ${unison.voices} MONO${uniTag}`
     : preset.lineMode === 0 || preset.lineMode === 1
-      ? '/ 8 SINGLE'
-      : '/ 8 DUAL';
+      ? `/ 32 SINGLE${uniTag}`
+      : `/ 32 DUAL${uniTag}`;
 
   // Render content for active LCD mode
   const renderBody = () => {
@@ -297,6 +307,87 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
                 else if (mwPage === 1) onChangeEffect({ modAfterTouchDepth: next });
                 else onChangeEffect({ ampAfterTouchRange: next });
               }}
+              className="h-5 w-6 rounded border border-cyan-500/40 bg-cyan-950/60 text-xs hover:bg-cyan-900/60 cursor-pointer"
+            >
+              +
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (screen === 'effect_unison') {
+      const page = clamp(unisonPage, 0, 3);
+      const isVoices = page === 0;
+      const labels = ['VOICES =', 'DETUNE =', 'SPREAD =', 'WT SPREAD ='];
+      const curVal =
+        page === 0
+          ? clamp(Math.round(unison.voices), 1, 7)
+          : page === 1
+            ? clamp(Math.round(unison.detune * 99), 0, 99)
+            : page === 2
+              ? clamp(Math.round(unison.spread * 99), 0, 99)
+              : clamp(Math.round(unison.wtSpread * 99), 0, 99);
+      const minVal = isVoices ? 1 : 0;
+      const maxVal = isVoices ? 7 : 99;
+
+      const commitVal = (nextRaw: number) => {
+        const next = clamp(Math.round(nextRaw), minVal, maxVal);
+        if (page === 0) onChangeUnison({ voices: next });
+        else if (page === 1) onChangeUnison({ detune: next / 99 });
+        else if (page === 2) onChangeUnison({ spread: next / 99 });
+        else onChangeUnison({ wtSpread: next / 99 });
+      };
+
+      return (
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <span className="font-lcd text-[13px] font-bold tracking-[0.2em] text-cyan-300">
+              UNISON
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onChangeUnisonPage((page + 1) % 4)}
+                className="rounded border border-cyan-500/40 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 hover:bg-cyan-900/60 cursor-pointer"
+              >
+                PG {page + 1}/4
+              </button>
+              <button
+                type="button"
+                onClick={onCloseScreen}
+                className="text-[9px] font-bold tracking-wider text-cyan-400/80 hover:text-cyan-200 cursor-pointer"
+              >
+                HOME
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-2 font-lcd text-[13px] text-cyan-200">
+            <span className="text-cyan-400/80">{labels[page]}</span>
+            <button
+              type="button"
+              onClick={(e) => commitVal(curVal - (isVoices ? 1 : e.shiftKey ? 5 : 1))}
+              title={isVoices ? 'Decrease Voices' : 'Decrease (Shift: -5)'}
+              className="h-5 w-6 rounded border border-cyan-500/40 bg-cyan-950/60 text-xs hover:bg-cyan-900/60 cursor-pointer"
+            >
+              -
+            </button>
+            <InlineNumber
+              value={curVal}
+              min={minVal}
+              max={maxVal}
+              step={1}
+              mode="integer"
+              displayText={isVoices ? String(curVal) : fmt2(curVal)}
+              ariaLabel={`Unison ${labels[page]}`}
+              onChange={commitVal}
+              className="flex h-5 w-8 items-center justify-center rounded border border-cyan-500/30 bg-[#01141a] font-lcd text-[13px] font-bold text-cyan-100 hover:border-cyan-400"
+              inputClassName="h-5 w-8 text-[12px] font-bold"
+            />
+            <button
+              type="button"
+              onClick={(e) => commitVal(curVal + (isVoices ? 1 : e.shiftKey ? 5 : 1))}
+              title={isVoices ? 'Increase Voices' : 'Increase (Shift: +5)'}
               className="h-5 w-6 rounded border border-cyan-500/40 bg-cyan-950/60 text-xs hover:bg-cyan-900/60 cursor-pointer"
             >
               +

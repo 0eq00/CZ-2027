@@ -12,7 +12,8 @@ const VOLUME_SHIFT = 12;
 const ENV_DCA_SHIFT = 16;
 const ENV_DCW_SHIFT = 16;
 const ENV_DCO_SHIFT = 11;
-const NUM_VOICE_PAIRS = 8;
+const NUM_CHIPS = 8;
+const NUM_VOICE_PAIRS = 32;
 const WT_FRAME_SIZE = 2048;
 const WT_FRAME_MASK = WT_FRAME_SIZE - 1;
 const WT_MAX_FRAMES = 256;
@@ -45,17 +46,64 @@ function sampleWavetableInterpolated(wt, phaseNorm, position) {
 }
 
 const VOICE_PAIRS = [
+  // Interleaved across 8 chips for balanced polyphonic / unison load
   { chipIndex: 0, v1: 7, v2: 2 },
   { chipIndex: 1, v1: 7, v2: 2 },
+  { chipIndex: 2, v1: 7, v2: 2 },
+  { chipIndex: 3, v1: 7, v2: 2 },
+  { chipIndex: 4, v1: 7, v2: 2 },
+  { chipIndex: 5, v1: 7, v2: 2 },
+  { chipIndex: 6, v1: 7, v2: 2 },
+  { chipIndex: 7, v1: 7, v2: 2 },
   { chipIndex: 0, v1: 1, v2: 4 },
   { chipIndex: 1, v1: 1, v2: 4 },
+  { chipIndex: 2, v1: 1, v2: 4 },
+  { chipIndex: 3, v1: 1, v2: 4 },
+  { chipIndex: 4, v1: 1, v2: 4 },
+  { chipIndex: 5, v1: 1, v2: 4 },
+  { chipIndex: 6, v1: 1, v2: 4 },
+  { chipIndex: 7, v1: 1, v2: 4 },
   { chipIndex: 0, v1: 3, v2: 6 },
   { chipIndex: 1, v1: 3, v2: 6 },
+  { chipIndex: 2, v1: 3, v2: 6 },
+  { chipIndex: 3, v1: 3, v2: 6 },
+  { chipIndex: 4, v1: 3, v2: 6 },
+  { chipIndex: 5, v1: 3, v2: 6 },
+  { chipIndex: 6, v1: 3, v2: 6 },
+  { chipIndex: 7, v1: 3, v2: 6 },
   { chipIndex: 0, v1: 5, v2: 0 },
   { chipIndex: 1, v1: 5, v2: 0 },
+  { chipIndex: 2, v1: 5, v2: 0 },
+  { chipIndex: 3, v1: 5, v2: 0 },
+  { chipIndex: 4, v1: 5, v2: 0 },
+  { chipIndex: 5, v1: 5, v2: 0 },
+  { chipIndex: 6, v1: 5, v2: 0 },
+  { chipIndex: 7, v1: 5, v2: 0 },
 ];
 
 const VOICE_MAP = [5, 0, 7, 2, 1, 4, 3, 6];
+
+// Roland JP-8000 Super SAW inspired symmetric non-linear pitch spacing (outer voices spread wider)
+const UNISON_DETUNE_TABLE = [
+  [ 0.00,  0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+  [-1.00,  1.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+  [-1.00,  0.00,  1.00,  0.00,  0.00,  0.00,  0.00],
+  [-1.00, -0.32,  0.32,  1.00,  0.00,  0.00,  0.00],
+  [-1.00, -0.42,  0.00,  0.42,  1.00,  0.00,  0.00],
+  [-1.00, -0.56, -0.18,  0.18,  0.56,  1.00,  0.00],
+  [-1.00, -0.57, -0.18,  0.00,  0.18,  0.57,  1.00],
+];
+
+// Alternating L/R stereo pan table so flat & sharp voices balance evenly across left and right
+const UNISON_PAN_TABLE = [
+  [ 0.00,  0.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+  [-1.00,  1.00,  0.00,  0.00,  0.00,  0.00,  0.00],
+  [-1.00,  0.00,  1.00,  0.00,  0.00,  0.00,  0.00],
+  [-1.00,  0.45, -0.45,  1.00,  0.00,  0.00,  0.00],
+  [-1.00,  0.50,  0.00, -0.50,  1.00,  0.00,  0.00],
+  [-1.00,  0.60, -0.25,  0.25, -0.60,  1.00,  0.00],
+  [-1.00,  0.66, -0.33,  0.00,  0.33, -0.66,  1.00],
+];
 
 const kVibDelayWords = [
   0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007, 0x0008, 0x0009,
@@ -599,6 +647,14 @@ function createNoteVoice() {
     currentPitchUnits: 0x6a00,
     targetPitchUnits: 0x6a00,
     pitchGlideStep: 0.0,
+    // Super SAW UNISON per-voice parameters
+    unisonIndex: 0,
+    unisonCount: 1,
+    unisonPitchOffset: 0,
+    unisonGain: 1.0,
+    panL: 1.0,
+    panR: 1.0,
+    wtPositionOffset: 0.0,
   };
 }
 
@@ -612,8 +668,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     this.volumeTable = new Uint16Array(0x200);
     this.initTables();
 
-    this.chip0 = new Upd933Chip();
-    this.chip1 = new Upd933Chip();
+    this.chips = Array.from({ length: NUM_CHIPS }, () => new Upd933Chip());
     this.allocatedVoices = Array.from({ length: NUM_VOICE_PAIRS }, () => createNoteVoice());
     this.globalNoteCounter = 0;
     this.heldNotes = [];
@@ -627,6 +682,13 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     this.smoothedDcw1DepthOffset = 0.0;
     this.smoothedDcw2DepthOffset = 0.0;
     this.smoothedAtGain = 1.0;
+
+    // Roland JP-8000 Super SAW inspired UNISON state
+    this.unisonVoices = 1;
+    this.unisonDetune = 0.25;
+    this.unisonSpread = 0.50;
+    this.unisonWtSpread = 0.0;
+    this.unisonPhaseSeed = 0x12345678;
 
     // Per-line independent Oscillator Source & External Wavetable state (Line 1 = [0], Line 2 = [1])
     this.lineSources = ['sine', 'sine'];
@@ -784,6 +846,35 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
         }
         break;
       }
+      case 'setUnison': {
+        let needsLiveUpdate = false;
+        if (msg.voices !== undefined) {
+          this.unisonVoices = clamp(Math.round(Number(msg.voices) || 1), 1, 7);
+        }
+        if (msg.detune !== undefined) {
+          const next = clamp(Number(msg.detune) || 0.0, 0.0, 1.0);
+          if (Math.abs(next - this.unisonDetune) > 1e-6) {
+            this.unisonDetune = next;
+            needsLiveUpdate = true;
+          }
+        }
+        if (msg.spread !== undefined) {
+          const next = clamp(Number(msg.spread) || 0.0, 0.0, 1.0);
+          if (Math.abs(next - this.unisonSpread) > 1e-6) {
+            this.unisonSpread = next;
+            needsLiveUpdate = true;
+          }
+        }
+        if (msg.wtSpread !== undefined) {
+          const next = clamp(Number(msg.wtSpread) || 0.0, 0.0, 1.0);
+          if (Math.abs(next - this.unisonWtSpread) > 1e-6) {
+            this.unisonWtSpread = next;
+            needsLiveUpdate = true;
+          }
+        }
+        if (needsLiveUpdate) this.updateActiveUnisonVoices();
+        break;
+      }
       case 'cc':
         this.handleControlChange(msg.controller, msg.value);
         break;
@@ -798,15 +889,10 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       else next.portamentoOn = false;
     }
     if (next.soloOn && !this.effectSettings.soloOn) {
-      for (let i = 1; i < NUM_VOICE_PAIRS; i++) {
-        const v = this.allocatedVoices[i];
-        if (v.active) {
-          const chip = v.chipIndex === 0 ? this.chip0 : this.chip1;
-          chip.writeReg(0x00 + v.v1, 0xff80);
-          chip.writeReg(0x00 + v.v2, 0xff80);
-          v.active = false;
-          v.isReleased = false;
-          v.keyHeld = false;
+      const keepCount = clamp(this.unisonVoices, 1, 7);
+      for (let i = keepCount; i < NUM_VOICE_PAIRS; i++) {
+        if (this.allocatedVoices[i].active) {
+          this.silenceVoicePair(i);
         }
       }
       if (this.heldNotes.length > 1) {
@@ -860,7 +946,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
 
     for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
       const p = VOICE_PAIRS[i];
-      const chip = p.chipIndex === 0 ? this.chip0 : this.chip1;
+      const chip = this.chips[p.chipIndex];
       chip.writeReg(0x68 + p.v1, regWordV1);
       chip.writeReg(0x68 + p.v2, regWordV2);
       if (resetEnvelopes) {
@@ -972,19 +1058,74 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     chip.writeReg(0x10 + vnum, regWord);
   }
 
-  findVoiceToAllocate(midiNote) {
+  silenceVoicePair(pairIdx) {
+    if (pairIdx < 0 || pairIdx >= NUM_VOICE_PAIRS) return;
+    const v = this.allocatedVoices[pairIdx];
+    const p = VOICE_PAIRS[pairIdx];
+    const chip = this.chips[p.chipIndex];
+    chip.writeReg(0x00 + p.v1, 0xff80);
+    chip.writeReg(0x00 + p.v2, 0xff80);
+    chip.writeReg(0x20 + p.v1, 0x7f80);
+    chip.writeReg(0x20 + p.v2, 0x7f80);
+    chip.writeReg(0x10 + p.v1, 0x7f80);
+    chip.writeReg(0x10 + p.v2, 0x7f80);
+    chip.dca[p.v1].current = 0;
+    chip.dca[p.v2].current = 0;
+    v.active = false;
+    v.isReleased = false;
+    v.keyHeld = false;
+    v.midiNote = -1;
+  }
+
+  computeUnisonVoiceParams(unisonIdx, unisonCount, outVoice) {
+    const n = clamp(unisonCount, 1, 7);
+    const idx = clamp(unisonIdx, 0, n - 1);
+
+    if (n <= 1) {
+      outVoice.unisonPitchOffset = 0;
+      outVoice.panL = 1.0;
+      outVoice.panR = 1.0;
+      outVoice.wtPositionOffset = 0.0;
+      return;
+    }
+
+    const detNorm = clamp(this.unisonDetune, 0.0, 1.0);
+    const maxCents = Math.pow(detNorm, 1.8) * 80.0;
+    const voiceCents = UNISON_DETUNE_TABLE[n - 1][idx] * maxCents;
+    outVoice.unisonPitchOffset = Math.round((voiceCents / 100.0) * 512.0);
+
+    const pan = UNISON_PAN_TABLE[n - 1][idx] * clamp(this.unisonSpread, 0.0, 1.0);
+    const angle = (pan + 1.0) * (Math.PI * 0.25);
+    const SQRT2 = 1.41421356237;
+    outVoice.panL = Math.cos(angle) * SQRT2;
+    outVoice.panR = Math.sin(angle) * SQRT2;
+
+    const linNorm = (2.0 * idx) / (n - 1) - 1.0;
+    outVoice.wtPositionOffset = linNorm * 0.5 * clamp(this.unisonWtSpread, 0.0, 1.0);
+  }
+
+  updateActiveUnisonVoices() {
     for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
-      if (this.allocatedVoices[i].active && this.allocatedVoices[i].midiNote === midiNote) return i;
+      const v = this.allocatedVoices[i];
+      if (v.active && v.unisonCount > 1) {
+        this.computeUnisonVoiceParams(v.unisonIndex, v.unisonCount, v);
+      }
+    }
+  }
+
+  findVoiceToAllocate(midiNote, excludeMask) {
+    for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
+      if (!excludeMask[i] && this.allocatedVoices[i].active && this.allocatedVoices[i].midiNote === midiNote) return i;
     }
     for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
-      if (!this.allocatedVoices[i].active) return i;
+      if (!excludeMask[i] && !this.allocatedVoices[i].active) return i;
     }
     let bestReleasingIdx = -1;
     let lowestDca = 0xffffffff;
     for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
       const v = this.allocatedVoices[i];
-      if (v.isReleased) {
-        const chip = v.chipIndex === 0 ? this.chip0 : this.chip1;
+      if (!excludeMask[i] && v.isReleased) {
+        const chip = this.chips[v.chipIndex];
         const curLevel = chip.dca[v.v1].current;
         if (curLevel < lowestDca) {
           lowestDca = curLevel;
@@ -994,15 +1135,44 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     }
     if (bestReleasingIdx !== -1) return bestReleasingIdx;
 
-    let oldestIdx = 0;
+    let bestPedalIdx = -1;
+    let oldestPedalTime = Infinity;
+    for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
+      const v = this.allocatedVoices[i];
+      if (!excludeMask[i] && v.active && !v.isReleased && !v.keyHeld) {
+        if (v.noteOnCounter < oldestPedalTime) {
+          oldestPedalTime = v.noteOnCounter;
+          bestPedalIdx = i;
+        }
+      }
+    }
+    if (bestPedalIdx !== -1) return bestPedalIdx;
+
+    let oldestIdx = -1;
     let oldestTime = Infinity;
     for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
-      if (this.allocatedVoices[i].noteOnCounter < oldestTime) {
+      if (!excludeMask[i] && this.allocatedVoices[i].noteOnCounter < oldestTime) {
         oldestTime = this.allocatedVoices[i].noteOnCounter;
         oldestIdx = i;
       }
     }
-    return oldestIdx;
+    return oldestIdx >= 0 ? oldestIdx : 0;
+  }
+
+  allocateUnisonVoices(midiNote, count) {
+    const excludeMask = new Uint8Array(NUM_VOICE_PAIRS);
+    const outIndices = new Array(count);
+    for (let u = 0; u < count; u++) {
+      const idx = this.findVoiceToAllocate(midiNote, excludeMask);
+      outIndices[u] = idx;
+      excludeMask[idx] = 1;
+    }
+    for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
+      if (!excludeMask[i] && this.allocatedVoices[i].active && this.allocatedVoices[i].midiNote === midiNote) {
+        this.silenceVoicePair(i);
+      }
+    }
+    return outIndices;
   }
 
   noteOn(midiNote, velocity) {
@@ -1013,32 +1183,26 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
   }
 
   triggerVoiceNoteOn(midiNote, velocity, wasLegato) {
-    let idx = 0;
+    const count = clamp(this.unisonVoices, 1, 7);
+    let voiceIndices = null;
     let prevMonoPitchUnits = this.lastPortamentoPitchUnits;
     let hasPrevPitch = this.hasLastPortamentoPitch;
 
     if (this.effectSettings.soloOn) {
-      idx = 0;
       if (this.allocatedVoices[0].active) {
         prevMonoPitchUnits = this.allocatedVoices[0].currentPitchUnits;
         hasPrevPitch = true;
       }
-      for (let i = 1; i < NUM_VOICE_PAIRS; i++) {
-        const ex = this.allocatedVoices[i];
-        if (ex.active) {
-          const exChip = ex.chipIndex === 0 ? this.chip0 : this.chip1;
-          exChip.writeReg(0x00 + ex.v1, 0xff80);
-          exChip.writeReg(0x00 + ex.v2, 0xff80);
-          ex.active = false;
-          ex.isReleased = false;
-          ex.keyHeld = false;
+      voiceIndices = Array.from({ length: count }, (_, u) => u);
+      for (let i = count; i < NUM_VOICE_PAIRS; i++) {
+        if (this.allocatedVoices[i].active) {
+          this.silenceVoicePair(i);
         }
       }
     } else {
-      idx = this.findVoiceToAllocate(midiNote);
+      voiceIndices = this.allocateUnisonVoices(midiNote, count);
     }
 
-    const voice = this.allocatedVoices[idx];
     const preset = this.currentPreset;
     const baseOctShift = preset.octave * 12 * 512;
     const keyShift = (midiNote - 60) * 512;
@@ -1072,29 +1236,10 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     this.hasLastPortamentoPitch = true;
 
     const vel = clamp(velocity, 1, 127);
-    voice.midiNote = midiNote;
-    voice.velocity = vel;
-    voice.active = true;
-    voice.pairIndex = idx;
-    voice.chipIndex = VOICE_PAIRS[idx].chipIndex;
-    voice.v1 = VOICE_PAIRS[idx].v1;
-    voice.v2 = VOICE_PAIRS[idx].v2;
-    voice.line1 = { dcaStage: 0, dcwStage: 0, dcoStage: 0, finished: false };
-    voice.line2 = { dcaStage: 0, dcwStage: 0, dcoStage: 0, finished: false };
-    voice.isReleased = false;
-    voice.keyHeld = true;
-    voice.noteOnCounter = ++this.globalNoteCounter;
-    voice.vibratoPhase = 0.0;
-    voice.vibratoDelayCounter = 0;
-    voice.currentVibPitchOffset = 0;
-    voice.currentPitchUnits = startPitchUnits;
-    voice.targetPitchUnits = targetBasePitch;
-    voice.pitchGlideStep = pitchGlideStep;
-    voice.keyRateOffset = getKeyRateOffset(midiNote);
+    const groupNoteCounter = ++this.globalNoteCounter;
+    const kOffset = getKeyRateOffset(midiNote);
+    const groupUnisonGain = 1.0 / Math.sqrt(count);
 
-    const v1 = voice.v1;
-    const v2 = voice.v2;
-    const chip = voice.chipIndex === 0 ? this.chip0 : this.chip1;
     const lineMode = preset.lineMode;
     const lineDef1 = preset.lines[0];
     const lineDef2 = lineMode === 2 ? preset.lines[0] : preset.lines[1];
@@ -1102,21 +1247,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     const hasLine2 = lineMode !== 0;
 
     const bendShift = Math.round(this.effectSettings.pitchBend * this.effectSettings.bendRange * 512.0);
-    const basePitch = clamp(Math.round(startPitchUnits) + bendShift, 0, 0xffff);
     const detuneShift = Math.round(preset.detuneSemitones * 512.0);
-    const line2Pitch = clamp(basePitch + detuneShift, 0, 0xffff);
-
-    chip.voices[v1].pmLevel = 0;
-    chip.voices[v2].pmLevel = 0;
-
-    chip.writeReg(0x60 + v1, basePitch);
-    chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);
-
-    chip.updatePitchStep(v1, this.pitchTable, this.pitchFine);
-    chip.updatePitchStep(v2, this.pitchTable, this.pitchFine);
-
-    chip.writeReg(0x98 + v1, 0x0080);
-    chip.writeReg(0x98 + v2, 0x0000);
 
     const dcaDrop1 = getDcaVelocityDrop(vel, lineDef1.dcaVelocity, lineDef1.lineLevel);
     const dcwDrop1 = getDcwVelocityDrop(vel, lineDef1.dcwVelocity);
@@ -1128,25 +1259,87 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
 
     const line1Note = clamp(midiNote + preset.octave * 12, 0, 127);
     const line2Note = clamp(Math.round(midiNote + preset.octave * 12 + preset.detuneSemitones), 0, 127);
-    voice.line1Note = line1Note;
-    voice.line2Note = line2Note;
 
-    if (hasLine1) {
-      this.writeDcaStep(chip, v1, lineDef1.dca, 0, dcaDrop1, lineDef1.dcaKeyFollow, line1Note, false);
-      this.writeDcwStep(chip, v1, lineDef1.dcw, 0, dcwDrop1, lineDef1.dcwKeyFollow, line1Note, false);
-      this.writeDcoStep(chip, v1, lineDef1.dco, 0, velScaleDco1, false);
-    } else {
-      chip.writeReg(0x00 + v1, 0xff80);
-      voice.line1.finished = true;
-    }
+    // Advance per-note LCG phase seed so unison attacks avoid coherent click / phaser burst
+    this.unisonPhaseSeed = (Math.imul(this.unisonPhaseSeed, 1664525) + 1013904223) >>> 0;
+    const noteBasePhase = (this.unisonPhaseSeed >>> 17) & 0x7fff;
 
-    if (hasLine2) {
-      this.writeDcaStep(chip, v2, lineDef2.dca, 0, dcaDrop2, lineDef2.dcaKeyFollow, line2Note, false);
-      this.writeDcwStep(chip, v2, lineDef2.dcw, 0, dcwDrop2, lineDef2.dcwKeyFollow, line2Note, false);
-      this.writeDcoStep(chip, v2, lineDef2.dco, 0, velScaleDco2, false);
-    } else {
-      chip.writeReg(0x00 + v2, 0xff80);
-      voice.line2.finished = true;
+    for (let u = 0; u < count; u++) {
+      const idx = voiceIndices[u];
+      const voice = this.allocatedVoices[idx];
+
+      voice.midiNote = midiNote;
+      voice.velocity = vel;
+      voice.active = true;
+      voice.pairIndex = idx;
+      voice.chipIndex = VOICE_PAIRS[idx].chipIndex;
+      voice.v1 = VOICE_PAIRS[idx].v1;
+      voice.v2 = VOICE_PAIRS[idx].v2;
+      voice.line1 = { dcaStage: 0, dcwStage: 0, dcoStage: 0, finished: false };
+      voice.line2 = { dcaStage: 0, dcwStage: 0, dcoStage: 0, finished: false };
+      voice.isReleased = false;
+      voice.keyHeld = true;
+      voice.noteOnCounter = groupNoteCounter;
+      voice.vibratoPhase = 0.0;
+      voice.vibratoDelayCounter = 0;
+      voice.currentVibPitchOffset = 0;
+      voice.currentPitchUnits = startPitchUnits;
+      voice.targetPitchUnits = targetBasePitch;
+      voice.pitchGlideStep = pitchGlideStep;
+      voice.keyRateOffset = kOffset;
+      voice.line1Note = line1Note;
+      voice.line2Note = line2Note;
+      voice.unisonIndex = u;
+      voice.unisonCount = count;
+      voice.unisonGain = groupUnisonGain;
+      this.computeUnisonVoiceParams(u, count, voice);
+
+      const v1 = voice.v1;
+      const v2 = voice.v2;
+      const chip = this.chips[voice.chipIndex];
+
+      const basePitch = clamp(Math.round(startPitchUnits) + bendShift + voice.unisonPitchOffset, 0, 0xffff);
+      const line2Pitch = clamp(basePitch + detuneShift, 0, 0xffff);
+
+      chip.voices[v1].pmLevel = 0;
+      chip.voices[v2].pmLevel = 0;
+
+      chip.writeReg(0x60 + v1, basePitch);
+      chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);
+
+      chip.updatePitchStep(v1, this.pitchTable, this.pitchFine);
+      chip.updatePitchStep(v2, this.pitchTable, this.pitchFine);
+
+      if (count > 1) {
+        const phaseSpread = (noteBasePhase + Math.floor((u * 0x8000) / count)) & 0x7fff;
+        const phaseV1 = (0x0080 + phaseSpread) & 0x7fff;
+        const phaseV2 = (phaseSpread + 0x2000 * (u & 1)) & 0x7fff;
+        chip.writeReg(0x98 + v1, phaseV1);
+        chip.writeReg(0x98 + v2, phaseV2);
+      } else {
+        chip.writeReg(0x98 + v1, 0x0080);
+        chip.writeReg(0x98 + v2, 0x0000);
+      }
+
+      if (hasLine1) {
+        this.writeDcaStep(chip, v1, lineDef1.dca, 0, dcaDrop1, lineDef1.dcaKeyFollow, line1Note, false);
+        this.writeDcwStep(chip, v1, lineDef1.dcw, 0, dcwDrop1, lineDef1.dcwKeyFollow, line1Note, false);
+        this.writeDcoStep(chip, v1, lineDef1.dco, 0, velScaleDco1, false);
+      } else {
+        chip.writeReg(0x00 + v1, 0xff80);
+        chip.dca[v1].current = 0;
+        voice.line1.finished = true;
+      }
+
+      if (hasLine2) {
+        this.writeDcaStep(chip, v2, lineDef2.dca, 0, dcaDrop2, lineDef2.dcaKeyFollow, line2Note, false);
+        this.writeDcwStep(chip, v2, lineDef2.dcw, 0, dcwDrop2, lineDef2.dcwKeyFollow, line2Note, false);
+        this.writeDcoStep(chip, v2, lineDef2.dco, 0, velScaleDco2, false);
+      } else {
+        chip.writeReg(0x00 + v2, 0xff80);
+        chip.dca[v2].current = 0;
+        voice.line2.finished = true;
+      }
     }
   }
 
@@ -1163,7 +1356,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
 
     const v1 = v.v1;
     const v2 = v.v2;
-    const chip = v.chipIndex === 0 ? this.chip0 : this.chip1;
+    const chip = this.chips[v.chipIndex];
     const vel = v.velocity;
 
     const dcaDrop1 = getDcaVelocityDrop(vel, lineDef1.dcaVelocity, lineDef1.lineLevel);
@@ -1226,8 +1419,12 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
           this.triggerVoiceNoteOn(prevNote, monoVoice.velocity, true);
           return;
         }
-        monoVoice.keyHeld = false;
-        if (!this.sustainPedal) this.triggerVoiceRelease(monoVoice);
+        for (const v of this.allocatedVoices) {
+          if (v.active && v.midiNote === midiNote && !v.isReleased) {
+            v.keyHeld = false;
+            if (!this.sustainPedal) this.triggerVoiceRelease(v);
+          }
+        }
       }
       return;
     }
@@ -1265,7 +1462,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
 
       const v1 = v.v1;
       const v2 = v.v2;
-      const chip = v.chipIndex === 0 ? this.chip0 : this.chip1;
+      const chip = this.chips[v.chipIndex];
       const vel = v.velocity;
       const note = v.midiNote;
       const isReleased = v.isReleased;
@@ -1338,7 +1535,11 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       }
 
       const bendShift = Math.round(this.effectSettings.pitchBend * this.effectSettings.bendRange * 512.0);
-      const nextV1Pitch = clamp(Math.round(v.currentPitchUnits) + bendShift + v.currentVibPitchOffset, 0, 0xffff);
+      const nextV1Pitch = clamp(
+        Math.round(v.currentPitchUnits) + bendShift + v.currentVibPitchOffset + v.unisonPitchOffset,
+        0,
+        0xffff
+      );
       if (chip.voices[v1].pitch !== nextV1Pitch) {
         chip.voices[v1].pitch = nextV1Pitch;
         chip.updatePitchStep(v1, this.pitchTable, this.pitchFine);
@@ -1460,34 +1661,51 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     const mirrorL1 = this.currentPreset.lineMode === 2;
     this.wtCtx1.slot = this.wavetables[0];
     this.wtCtx1.enabled = this.lineSources[0] === 'wavetable' && this.wtCtx1.slot !== null;
-    this.wtCtx1.position = this.smoothedWtPositions[0];
 
     const l2Idx = mirrorL1 ? 0 : 1;
     this.wtCtx2.slot = this.wavetables[l2Idx];
     this.wtCtx2.enabled = this.lineSources[l2Idx] === 'wavetable' && this.wtCtx2.slot !== null;
-    this.wtCtx2.position = this.smoothedWtPositions[l2Idx];
 
-    const f0 = this.chip0.renderChipSample(
-      this.cosineTable,
-      this.volumeTable,
-      this.pitchTable,
-      this.pitchFine,
-      effDcw1,
-      effDcw2,
-      this.wtCtx1,
-      this.wtCtx2
-    );
-    const f1 = this.chip1.renderChipSample(
-      this.cosineTable,
-      this.volumeTable,
-      this.pitchTable,
-      this.pitchFine,
-      effDcw1,
-      effDcw2,
-      this.wtCtx1,
-      this.wtCtx2
-    );
-    const mono = (f0 + f1) * 1.45;
+    let totalLeft = 0.0;
+    let totalRight = 0.0;
+
+    // Render each active voice pair (v1 before v2 to preserve Ring Mod / Noise Mod / Mute Other)
+    // with per-voice stereo panning, unison gain normalization (1 / sqrt(N)), and wavetable spread.
+    for (let i = 0; i < NUM_VOICE_PAIRS; i++) {
+      const v = this.allocatedVoices[i];
+      if (!v.active) continue;
+
+      const chip = this.chips[v.chipIndex];
+      this.wtCtx1.position = clamp(this.smoothedWtPositions[0] + v.wtPositionOffset, 0.0, 1.0);
+      this.wtCtx2.position = clamp(this.smoothedWtPositions[l2Idx] + v.wtPositionOffset, 0.0, 1.0);
+
+      const s1 = chip.renderVoiceSample(
+        v.v1,
+        this.cosineTable,
+        this.volumeTable,
+        this.pitchTable,
+        this.pitchFine,
+        effDcw1,
+        this.wtCtx1
+      );
+      const s2 = chip.renderVoiceSample(
+        v.v2,
+        this.cosineTable,
+        this.volumeTable,
+        this.pitchTable,
+        this.pitchFine,
+        effDcw2,
+        this.wtCtx2
+      );
+
+      const pairSample = ((s1 + s2) / 32768.0) * v.unisonGain * 1.45;
+      totalLeft += pairSample * v.panL;
+      totalRight += pairSample * v.panR;
+    }
+
+    for (let c = 0; c < NUM_CHIPS; c++) {
+      this.chips[c].sampleCount = (this.chips[c].sampleCount + 1) >>> 0;
+    }
 
     let outL = 0.0;
     let outR = 0.0;
@@ -1503,7 +1721,8 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       this.bbdFastPhase += (TWO_PI * 7.14) / NATIVE_RATE;
       if (this.bbdFastPhase >= TWO_PI) this.bbdFastPhase -= TWO_PI;
 
-      this.bbdPreLpfState += this.preLpfAlpha * (mono - this.bbdPreLpfState);
+      const monoForBbd = 0.5 * (totalLeft + totalRight);
+      this.bbdPreLpfState += this.preLpfAlpha * (monoForBbd - this.bbdPreLpfState);
       const preSat = Math.tanh(this.bbdPreLpfState * 1.25) / 1.25;
 
       this.bbdBuffers[0][this.bbdWritePos] = preSat;
@@ -1529,12 +1748,11 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       this.bbdPostLpfL += this.postLpfAlpha * (postSatL - this.bbdPostLpfL);
       this.bbdPostLpfR += this.postLpfAlpha * (postSatR - this.bbdPostLpfR);
 
-      outL = softLimit(mono * 0.7 + this.bbdPostLpfL * 0.44 * depth);
-      outR = softLimit(mono * 0.7 + this.bbdPostLpfR * 0.44 * depth);
+      outL = softLimit(totalLeft * 0.7 + this.bbdPostLpfL * 0.44 * depth);
+      outR = softLimit(totalRight * 0.7 + this.bbdPostLpfR * 0.44 * depth);
     } else {
-      const dry = softLimit(mono);
-      outL = dry;
-      outR = dry;
+      outL = softLimit(totalLeft);
+      outR = softLimit(totalRight);
     }
 
     const ampRange = this.effectSettings.ampAfterTouchRange;

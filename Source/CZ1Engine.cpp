@@ -524,8 +524,8 @@ void CZ1Engine::initTables()
 
 void CZ1Engine::reset()
 {
-    chip0.reset();
-    chip1.reset();
+    for (auto& chip : chips)
+        chip.reset();
 
     for (auto& v : allocatedVoices)
         v = NoteVoice();
@@ -586,17 +586,11 @@ void CZ1Engine::setEffectSettings(const EffectSettings& settings)
 
     if (next.soloOn && !effectSettings.soloOn)
     {
-        for (int i = 1; i < NUM_VOICE_PAIRS; ++i)
+        const int keepNote = heldNotes.empty() ? -1 : heldNotes.back();
+        for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
         {
-            if (allocatedVoices[i].active)
-            {
-                Upd933Chip& chip = (allocatedVoices[i].chipIndex == 0) ? chip0 : chip1;
-                chip.writeReg(0x00 + allocatedVoices[i].v1, 0xff80);
-                chip.writeReg(0x00 + allocatedVoices[i].v2, 0xff80);
-                allocatedVoices[i].active = false;
-                allocatedVoices[i].isReleased = false;
-                allocatedVoices[i].keyHeld = false;
-            }
+            if (allocatedVoices[i].active && (keepNote < 0 || allocatedVoices[i].midiNote != keepNote))
+                silenceVoicePair(i);
         }
         if (heldNotes.size() > 1)
         {
@@ -842,7 +836,7 @@ void CZ1Engine::applyPresetWaveforms(bool resetEnvelopes)
         const int chipIdx = voicePairs[i].chipIndex;
         const int v1 = voicePairs[i].v1;
         const int v2 = voicePairs[i].v2;
-        Upd933Chip& chip = (chipIdx == 0) ? chip0 : chip1;
+        Upd933Chip& chip = chips[static_cast<size_t>(chipIdx)];
 
         chip.writeReg(0x68 + v1, regWordV1);
         chip.writeReg(0x68 + v2, regWordV2);
@@ -855,6 +849,8 @@ void CZ1Engine::applyPresetWaveforms(bool resetEnvelopes)
             chip.writeReg(0x20 + v2, 0x7f80);
             chip.writeReg(0x10 + v1, 0x7f80);
             chip.writeReg(0x10 + v2, 0x7f80);
+            chip.dca[v1].current = 0;
+            chip.dca[v2].current = 0;
         }
     }
 }
@@ -1106,32 +1102,154 @@ uint8_t CZ1Engine::getDcoAttackTarget(int velocity)
     return 33;
 }
 
-int CZ1Engine::findVoiceToAllocate(int midiNote)
+void CZ1Engine::silenceVoicePair(int pairIdx)
 {
-    // 1. Priority: If a voice is already assigned to this exact note (even if releasing), re-trigger it!
+    if (pairIdx < 0 || pairIdx >= NUM_VOICE_PAIRS)
+        return;
+
+    auto& v = allocatedVoices[static_cast<size_t>(pairIdx)];
+    const int chipIdx = voicePairs[pairIdx].chipIndex;
+    const int v1 = voicePairs[pairIdx].v1;
+    const int v2 = voicePairs[pairIdx].v2;
+    Upd933Chip& chip = chips[static_cast<size_t>(chipIdx)];
+
+    chip.writeReg(0x00 + v1, 0xff80);
+    chip.writeReg(0x00 + v2, 0xff80);
+    chip.writeReg(0x20 + v1, 0x7f80);
+    chip.writeReg(0x20 + v2, 0x7f80);
+    chip.writeReg(0x10 + v1, 0x7f80);
+    chip.writeReg(0x10 + v2, 0x7f80);
+    chip.dca[v1].current = 0;
+    chip.dca[v2].current = 0;
+
+    v.active = false;
+    v.isReleased = false;
+    v.keyHeld = false;
+    v.midiNote = -1;
+}
+
+void CZ1Engine::computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& outPitchOffset, float& outPanL, float& outPanR, float& outWtOffset) const
+{
+    const int n = std::clamp(unisonCount, 1, 7);
+    const int idx = std::clamp(unisonIdx, 0, n - 1);
+
+    if (n <= 1)
+    {
+        outPitchOffset = 0;
+        outPanL = 1.0f;
+        outPanR = 1.0f;
+        outWtOffset = 0.0f;
+        return;
+    }
+
+    // Roland JP-8000 Super SAW inspired symmetric non-linear pitch spacing (outer voices spread wider)
+    static constexpr float kDetuneTable[7][7] = {
+        {  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f,  1.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f,  0.00f,  1.00f,  0.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f, -0.32f,  0.32f,  1.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f, -0.42f,  0.00f,  0.42f,  1.00f,  0.00f,  0.00f },
+        { -1.00f, -0.56f, -0.18f,  0.18f,  0.56f,  1.00f,  0.00f },
+        { -1.00f, -0.57f, -0.18f,  0.00f,  0.18f,  0.57f,  1.00f }
+    };
+
+    // Alternating L/R stereo pan table so flat & sharp voices balance evenly across left and right
+    static constexpr float kPanTable[7][7] = {
+        {  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f,  1.00f,  0.00f,  0.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f,  0.00f,  1.00f,  0.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f,  0.45f, -0.45f,  1.00f,  0.00f,  0.00f,  0.00f },
+        { -1.00f,  0.50f,  0.00f, -0.50f,  1.00f,  0.00f,  0.00f },
+        { -1.00f,  0.60f, -0.25f,  0.25f, -0.60f,  1.00f,  0.00f },
+        { -1.00f,  0.66f, -0.33f,  0.00f,  0.33f, -0.66f,  1.00f }
+    };
+
+    // Non-linear detune curve: fine chorus-like control at low settings, wide JP-8000 Super SAW up to +/-80 cents at max
+    const float detNorm = std::clamp(unisonDetune, 0.0f, 1.0f);
+    const float maxCents = std::pow(detNorm, 1.8f) * 80.0f;
+    const float voiceCents = kDetuneTable[n - 1][idx] * maxCents;
+    // 7.9 fixed-point pitch: 1 semitone (100 cents) = 512 units
+    outPitchOffset = static_cast<int>(std::round((voiceCents / 100.0f) * 512.0f));
+
+    // Constant-power stereo panning normalized so pan == 0 yields (1.0, 1.0)
+    const float pan = kPanTable[n - 1][idx] * std::clamp(unisonSpread, 0.0f, 1.0f);
+    const float angle = (pan + 1.0f) * (static_cast<float>(M_PI) * 0.25f);
+    constexpr float kSqrt2 = 1.41421356237f;
+    outPanL = std::cos(angle) * kSqrt2;
+    outPanR = std::sin(angle) * kSqrt2;
+
+    // Symmetric Wavetable frame position offset across unison voices
+    const float linNorm = (2.0f * static_cast<float>(idx) / static_cast<float>(n - 1)) - 1.0f;
+    outWtOffset = linNorm * 0.5f * std::clamp(unisonWtSpread, 0.0f, 1.0f);
+}
+
+void CZ1Engine::updateActiveUnisonVoices()
+{
+    for (auto& v : allocatedVoices)
+    {
+        if (v.active && v.unisonCount > 1)
+        {
+            computeUnisonVoiceParams(v.unisonIndex, v.unisonCount, v.unisonPitchOffset, v.panL, v.panR, v.wtPositionOffset);
+        }
+    }
+}
+
+void CZ1Engine::setUnisonDetune(float detune)
+{
+    const float clamped = std::clamp(detune, 0.0f, 1.0f);
+    if (std::abs(clamped - unisonDetune) > 1e-6f)
+    {
+        unisonDetune = clamped;
+        updateActiveUnisonVoices();
+    }
+}
+
+void CZ1Engine::setUnisonSpread(float spread)
+{
+    const float clamped = std::clamp(spread, 0.0f, 1.0f);
+    if (std::abs(clamped - unisonSpread) > 1e-6f)
+    {
+        unisonSpread = clamped;
+        updateActiveUnisonVoices();
+    }
+}
+
+void CZ1Engine::setUnisonWtSpread(float wtSpread)
+{
+    const float clamped = std::clamp(wtSpread, 0.0f, 1.0f);
+    if (std::abs(clamped - unisonWtSpread) > 1e-6f)
+    {
+        unisonWtSpread = clamped;
+        updateActiveUnisonVoices();
+    }
+}
+
+int CZ1Engine::findVoiceToAllocate(int midiNote, const std::array<bool, 32>& excludeMask)
+{
+    // 1. Priority: Reuse an existing voice already assigned to this exact note (even if releasing)
     for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
     {
-        if (allocatedVoices[i].active && allocatedVoices[i].midiNote == midiNote)
+        if (!excludeMask[static_cast<size_t>(i)] && allocatedVoices[i].active && allocatedVoices[i].midiNote == midiNote)
             return i;
     }
 
     // 2. Priority: Find an idle (completely inactive) voice
     for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
     {
-        if (!allocatedVoices[i].active)
+        if (!excludeMask[static_cast<size_t>(i)] && !allocatedVoices[i].active)
             return i;
     }
 
     // 3. Priority: Steal a releasing voice with the lowest current DCA volume
     int bestReleasingIdx = -1;
-    uint32_t lowestDcaLevel = 0xffffffff;
+    uint32_t lowestDcaLevel = 0xffffffffu;
     for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
     {
-        if (allocatedVoices[i].isReleased)
+        if (!excludeMask[static_cast<size_t>(i)] && allocatedVoices[i].isReleased)
         {
             const auto& voice = allocatedVoices[i];
-            Upd933Chip& chip = (voice.chipIndex == 0) ? chip0 : chip1;
-            uint32_t curLevel = chip.dca[voice.v1].current;
+            const Upd933Chip& chip = chips[static_cast<size_t>(voice.chipIndex)];
+            const uint32_t curLevel = chip.dca[voice.v1].current;
             if (curLevel < lowestDcaLevel)
             {
                 lowestDcaLevel = curLevel;
@@ -1147,7 +1265,7 @@ int CZ1Engine::findVoiceToAllocate(int midiNote)
     uint64_t oldestPedalSustainedTime = 0xffffffffffffffffULL;
     for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
     {
-        if (allocatedVoices[i].active && !allocatedVoices[i].isReleased && !allocatedVoices[i].keyHeld)
+        if (!excludeMask[static_cast<size_t>(i)] && allocatedVoices[i].active && !allocatedVoices[i].isReleased && !allocatedVoices[i].keyHeld)
         {
             if (allocatedVoices[i].noteOnCounter < oldestPedalSustainedTime)
             {
@@ -1160,17 +1278,35 @@ int CZ1Engine::findVoiceToAllocate(int midiNote)
         return bestPedalSustainedIdx;
 
     // 4. Priority: If all voices are held and active, steal the oldest voice (LRU)
-    int oldestIdx = 0;
+    int oldestIdx = -1;
     uint64_t oldestTime = 0xffffffffffffffffULL;
     for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
     {
-        if (allocatedVoices[i].noteOnCounter < oldestTime)
+        if (!excludeMask[static_cast<size_t>(i)] && allocatedVoices[i].noteOnCounter < oldestTime)
         {
             oldestTime = allocatedVoices[i].noteOnCounter;
             oldestIdx = i;
         }
     }
-    return oldestIdx;
+    return (oldestIdx >= 0) ? oldestIdx : 0;
+}
+
+void CZ1Engine::allocateUnisonVoices(int midiNote, int count, std::array<int, 7>& outIndices)
+{
+    std::array<bool, NUM_VOICE_PAIRS> excludeMask{};
+    for (int u = 0; u < count; ++u)
+    {
+        const int idx = findVoiceToAllocate(midiNote, excludeMask);
+        outIndices[static_cast<size_t>(u)] = idx;
+        excludeMask[static_cast<size_t>(idx)] = true;
+    }
+
+    // If this midiNote previously had MORE unison voices active than the new count, silence leftovers
+    for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
+    {
+        if (!excludeMask[static_cast<size_t>(i)] && allocatedVoices[i].active && allocatedVoices[i].midiNote == midiNote)
+            silenceVoicePair(i);
+    }
 }
 
 void CZ1Engine::noteOn(int midiNote, int velocity)
@@ -1183,37 +1319,31 @@ void CZ1Engine::noteOn(int midiNote, int velocity)
 
 void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
 {
-    int idx = 0;
+    const int count = std::clamp(unisonVoices, 1, 7);
+    std::array<int, 7> voiceIndices{};
     float prevMonoPitchUnits = lastPortamentoPitchUnits;
     bool hasPrevPitch = hasLastPortamentoPitch;
 
     if (effectSettings.soloOn)
     {
-        idx = 0;
         if (allocatedVoices[0].active)
         {
             prevMonoPitchUnits = allocatedVoices[0].currentPitchUnits;
             hasPrevPitch = true;
         }
-        for (int i = 1; i < NUM_VOICE_PAIRS; ++i)
+        for (int u = 0; u < count; ++u)
+            voiceIndices[static_cast<size_t>(u)] = u;
+        for (int i = count; i < NUM_VOICE_PAIRS; ++i)
         {
             if (allocatedVoices[i].active)
-            {
-                Upd933Chip& exChip = (allocatedVoices[i].chipIndex == 0) ? chip0 : chip1;
-                exChip.writeReg(0x00 + allocatedVoices[i].v1, 0xff80);
-                exChip.writeReg(0x00 + allocatedVoices[i].v2, 0xff80);
-                allocatedVoices[i].active = false;
-                allocatedVoices[i].isReleased = false;
-                allocatedVoices[i].keyHeld = false;
-            }
+                silenceVoicePair(i);
         }
     }
     else
     {
-        idx = findVoiceToAllocate(midiNote);
+        allocateUnisonVoices(midiNote, count, voiceIndices);
     }
 
-    NoteVoice& voice = allocatedVoices[idx];
     const auto& preset = getCurrentPresetDef();
 
     // Pitch calculation: Middle C (MIDI Key 60) standard Octave 0 baseline is 0x6a00 (C4 = 261.6 Hz).
@@ -1253,34 +1383,10 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
     hasLastPortamentoPitch = true;
 
     const int vel = std::clamp(velocity, 1, 127);
-    voice.midiNote = midiNote;
-    voice.velocity = vel;
-    voice.active = true;
-    voice.pairIndex = idx;
-    voice.chipIndex = voicePairs[idx].chipIndex;
-    voice.v1 = voicePairs[idx].v1;
-    voice.v2 = voicePairs[idx].v2;
-    voice.dcaStage = 0;
-    voice.dcwStage = 0;
-    voice.dcoStage = 0;
-    voice.line1 = LineVoiceState();
-    voice.line2 = LineVoiceState();
-    voice.isReleased = false;
-    voice.keyHeld = true;
-    voice.noteOnCounter = ++globalNoteCounter;
-    voice.vibratoPhase = 0.0f;
-    voice.vibratoDelayCounter = 0;
-    voice.currentVibPitchOffset = 0;
-    voice.currentPitchUnits = startPitchUnits;
-    voice.targetPitchUnits  = targetBasePitch;
-    voice.pitchGlideStep    = pitchGlideStep;
-
+    const uint64_t groupNoteCounter = ++globalNoteCounter;
     const int kOffset = getKeyRateOffset(midiNote);
-    voice.keyRateOffset = kOffset;
+    const float groupUnisonGain = 1.0f / std::sqrt(static_cast<float>(count));
 
-    const int v1 = voice.v1;
-    const int v2 = voice.v2;
-    Upd933Chip& chip = (voice.chipIndex == 0) ? chip0 : chip1;
     const int lineMode = preset.lineMode;
     const auto& lineDef1 = preset.lines[0];
     const auto& lineDef2 = (lineMode == 2) ? preset.lines[0] : preset.lines[1];
@@ -1289,23 +1395,7 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
     const bool hasLine2 = (lineMode != 0);
 
     const int bendShift = static_cast<int>(std::round(effectSettings.pitchBend * effectSettings.bendRange * 512.0f));
-    const uint16_t basePitch = static_cast<uint16_t>(std::clamp(static_cast<int>(std::round(startPitchUnits)) + bendShift, 0, 0xffff));
-
     const int detuneShift = static_cast<int>(std::round(preset.detuneSemitones * 512.0f));
-    const uint16_t line2Pitch = static_cast<uint16_t>(std::clamp(static_cast<int>(basePitch) + detuneShift, 0, 0xffff));
-
-    chip.voices[v1].pmLevel = 0;
-    chip.voices[v2].pmLevel = 0;
-
-    chip.writeReg(0x60 + v1, basePitch);
-    chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);
-
-    chip.updatePitchStep(v1, pitchTable, pitchFine);
-    chip.updatePitchStep(v2, pitchTable, pitchFine);
-
-    // Reset phase counters
-    chip.writeReg(0x98 + v1, 0x0080);
-    chip.writeReg(0x98 + v2, 0x0000);
 
     const int dcaDrop1 = getDcaVelocityDrop(vel, lineDef1.dcaVelocity, lineDef1.lineLevel);
     const int dcwDrop1 = getDcwVelocityDrop(vel, lineDef1.dcwVelocity);
@@ -1317,31 +1407,112 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
 
     const int line1Note = std::clamp(midiNote + preset.octave * 12, 0, 127);
     const int line2Note = std::clamp(static_cast<int>(std::round(midiNote + preset.octave * 12 + preset.detuneSemitones)), 0, 127);
-    voice.line1Note = line1Note;
-    voice.line2Note = line2Note;
 
-    if (hasLine1)
-    {
-        writeDcaStep(chip, v1, lineDef1.dca, 0, dcaDrop1, lineDef1.dcaKeyFollow, line1Note, false);
-        writeDcwStep(chip, v1, lineDef1.dcw, 0, dcwDrop1, lineDef1.dcwKeyFollow, line1Note, false);
-        writeDcoStep(chip, v1, lineDef1.dco, 0, velScaleDco1, 0, line1Note, false);
-    }
-    else
-    {
-        chip.writeReg(0x00 + v1, 0xff80);
-        voice.line1.finished = true;
-    }
+    // Advance per-note phase seed so unison stacks avoid coherent attack click/phaser burst
+    unisonPhaseSeed = unisonPhaseSeed * 1664525u + 1013904223u;
+    const uint32_t noteBasePhase = (unisonPhaseSeed >> 17) & 0x7fffu;
 
-    if (hasLine2)
+    for (int u = 0; u < count; ++u)
     {
-        writeDcaStep(chip, v2, lineDef2.dca, 0, dcaDrop2, lineDef2.dcaKeyFollow, line2Note, false);
-        writeDcwStep(chip, v2, lineDef2.dcw, 0, dcwDrop2, lineDef2.dcwKeyFollow, line2Note, false);
-        writeDcoStep(chip, v2, lineDef2.dco, 0, velScaleDco2, 0, line2Note, false);
-    }
-    else
-    {
-        chip.writeReg(0x00 + v2, 0xff80);
-        voice.line2.finished = true;
+        const int idx = voiceIndices[static_cast<size_t>(u)];
+        NoteVoice& voice = allocatedVoices[static_cast<size_t>(idx)];
+
+        int uPitchOffset = 0;
+        float uPanL = 1.0f;
+        float uPanR = 1.0f;
+        float uWtOffset = 0.0f;
+        computeUnisonVoiceParams(u, count, uPitchOffset, uPanL, uPanR, uWtOffset);
+
+        voice.midiNote = midiNote;
+        voice.velocity = vel;
+        voice.active = true;
+        voice.pairIndex = idx;
+        voice.chipIndex = voicePairs[idx].chipIndex;
+        voice.v1 = voicePairs[idx].v1;
+        voice.v2 = voicePairs[idx].v2;
+        voice.dcaStage = 0;
+        voice.dcwStage = 0;
+        voice.dcoStage = 0;
+        voice.line1 = LineVoiceState();
+        voice.line2 = LineVoiceState();
+        voice.isReleased = false;
+        voice.keyHeld = true;
+        voice.noteOnCounter = groupNoteCounter;
+        voice.vibratoPhase = 0.0f;
+        voice.vibratoDelayCounter = 0;
+        voice.currentVibPitchOffset = 0;
+        voice.currentPitchUnits = startPitchUnits;
+        voice.targetPitchUnits  = targetBasePitch;
+        voice.pitchGlideStep    = pitchGlideStep;
+        voice.keyRateOffset     = kOffset;
+        voice.line1Note         = line1Note;
+        voice.line2Note         = line2Note;
+        voice.unisonIndex       = u;
+        voice.unisonCount       = count;
+        voice.unisonPitchOffset = uPitchOffset;
+        voice.unisonGain        = groupUnisonGain;
+        voice.panL              = uPanL;
+        voice.panR              = uPanR;
+        voice.wtPositionOffset  = uWtOffset;
+
+        const int v1 = voice.v1;
+        const int v2 = voice.v2;
+        Upd933Chip& chip = chips[static_cast<size_t>(voice.chipIndex)];
+
+        const uint16_t basePitch = static_cast<uint16_t>(std::clamp(
+            static_cast<int>(std::round(startPitchUnits)) + bendShift + uPitchOffset, 0, 0xffff));
+        const uint16_t line2Pitch = static_cast<uint16_t>(std::clamp(
+            static_cast<int>(basePitch) + detuneShift, 0, 0xffff));
+
+        chip.voices[v1].pmLevel = 0;
+        chip.voices[v2].pmLevel = 0;
+
+        chip.writeReg(0x60 + v1, basePitch);
+        chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);
+
+        chip.updatePitchStep(v1, pitchTable, pitchFine);
+        chip.updatePitchStep(v2, pitchTable, pitchFine);
+
+        // Initial phase counters: disperse evenly across 0..2*pi when UNISON > 1 to eliminate attack burst
+        if (count > 1)
+        {
+            const uint16_t phaseSpread = static_cast<uint16_t>((noteBasePhase + (static_cast<uint32_t>(u) * 0x8000u) / static_cast<uint32_t>(count)) & 0x7fffu);
+            const uint16_t phaseV1 = static_cast<uint16_t>((0x0080u + phaseSpread) & 0x7fffu);
+            const uint16_t phaseV2 = static_cast<uint16_t>((phaseSpread + 0x2000u * static_cast<uint32_t>(u & 1)) & 0x7fffu);
+            chip.writeReg(0x98 + v1, phaseV1);
+            chip.writeReg(0x98 + v2, phaseV2);
+        }
+        else
+        {
+            chip.writeReg(0x98 + v1, 0x0080);
+            chip.writeReg(0x98 + v2, 0x0000);
+        }
+
+        if (hasLine1)
+        {
+            writeDcaStep(chip, v1, lineDef1.dca, 0, dcaDrop1, lineDef1.dcaKeyFollow, line1Note, false);
+            writeDcwStep(chip, v1, lineDef1.dcw, 0, dcwDrop1, lineDef1.dcwKeyFollow, line1Note, false);
+            writeDcoStep(chip, v1, lineDef1.dco, 0, velScaleDco1, 0, line1Note, false);
+        }
+        else
+        {
+            chip.writeReg(0x00 + v1, 0xff80);
+            chip.dca[v1].current = 0;
+            voice.line1.finished = true;
+        }
+
+        if (hasLine2)
+        {
+            writeDcaStep(chip, v2, lineDef2.dca, 0, dcaDrop2, lineDef2.dcaKeyFollow, line2Note, false);
+            writeDcwStep(chip, v2, lineDef2.dcw, 0, dcwDrop2, lineDef2.dcwKeyFollow, line2Note, false);
+            writeDcoStep(chip, v2, lineDef2.dco, 0, velScaleDco2, 0, line2Note, false);
+        }
+        else
+        {
+            chip.writeReg(0x00 + v2, 0xff80);
+            chip.dca[v2].current = 0;
+            voice.line2.finished = true;
+        }
     }
 }
 
@@ -1359,7 +1530,7 @@ void CZ1Engine::triggerVoiceRelease(NoteVoice& v)
 
     const int v1 = v.v1;
     const int v2 = v.v2;
-    Upd933Chip& chip = (v.chipIndex == 0) ? chip0 : chip1;
+    Upd933Chip& chip = chips[static_cast<size_t>(v.chipIndex)];
     const int kOffset = v.keyRateOffset;
     const int midiNote = v.midiNote;
 
@@ -1469,9 +1640,15 @@ void CZ1Engine::noteOff(int midiNote, int /*velocity*/)
                 triggerVoiceNoteOn(prevNote, monoVoice.velocity, true);
                 return;
             }
-            monoVoice.keyHeld = false;
-            if (!sustainPedal)
-                triggerVoiceRelease(monoVoice);
+            for (auto& v : allocatedVoices)
+            {
+                if (v.active && v.midiNote == midiNote && !v.isReleased)
+                {
+                    v.keyHeld = false;
+                    if (!sustainPedal)
+                        triggerVoiceRelease(v);
+                }
+            }
         }
         return;
     }
@@ -1564,7 +1741,7 @@ void CZ1Engine::processEnvelopeSequencer()
 
         const int v1 = v.v1;
         const int v2 = v.v2;
-        Upd933Chip& chip = (v.chipIndex == 0) ? chip0 : chip1;
+        Upd933Chip& chip = chips[static_cast<size_t>(v.chipIndex)];
         const int kOffset = v.keyRateOffset;
 
         const int vel = v.velocity;
@@ -1646,10 +1823,10 @@ void CZ1Engine::processEnvelopeSequencer()
             }
         }
 
-        // Pitch Bend Wheel + Portamento/Glide + Vibrato Pitch Update
+        // Pitch Bend Wheel + Portamento/Glide + Vibrato + Unison Detune Pitch Update
         const int bendShift = static_cast<int>(std::round(effectSettings.pitchBend * effectSettings.bendRange * 512.0f));
         const uint16_t nextV1Pitch = static_cast<uint16_t>(std::clamp(
-            static_cast<int>(std::round(v.currentPitchUnits)) + bendShift + v.currentVibPitchOffset, 0, 0xffff));
+            static_cast<int>(std::round(v.currentPitchUnits)) + bendShift + v.currentVibPitchOffset + v.unisonPitchOffset, 0, 0xffff));
         if (chip.voices[v1].pitch != nextV1Pitch)
         {
             chip.voices[v1].pitch = nextV1Pitch;
@@ -1835,54 +2012,44 @@ void CZ1Engine::renderNativeSample(float& outLeft, float& outRight)
     const float effDcw1Offset = smoothedDcw1DepthOffset;
     const float effDcw2Offset = mirrorLine1 ? smoothedDcw1DepthOffset : smoothedDcw2DepthOffset;
 
-    const WavetableRenderContext wtCtx1 {
-        lineSources[0] == OscSource::Wavetable && wavetables[0].valid,
-        &wavetables[0],
-        smoothedWtPositions[0]
-    };
+    const bool wt1Active = (lineSources[0] == OscSource::Wavetable && wavetables[0].valid);
     const int l2Idx = mirrorLine1 ? 0 : 1;
-    const WavetableRenderContext wtCtx2 {
-        lineSources[static_cast<size_t>(l2Idx)] == OscSource::Wavetable && wavetables[static_cast<size_t>(l2Idx)].valid,
-        &wavetables[static_cast<size_t>(l2Idx)],
-        smoothedWtPositions[static_cast<size_t>(l2Idx)]
-    };
+    const bool wt2Active = (lineSources[static_cast<size_t>(l2Idx)] == OscSource::Wavetable && wavetables[static_cast<size_t>(l2Idx)].valid);
 
-    const float f0 = chip0.renderChipSample(cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, effDcw2Offset, &wtCtx1, &wtCtx2);
-    const float f1 = chip1.renderChipSample(cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, effDcw2Offset, &wtCtx1, &wtCtx2);
+    float totalLeft = 0.0f;
+    float totalRight = 0.0f;
 
-    const float mono = f0 + f1;
-
-    // Previous Stereo Chorus implementation (kept commented out as requested)
-    /*
-    if (chorusEnabled)
+    // Render each active voice pair (v1 before v2 to preserve Ring Mod / Noise Mod / Mute Other)
+    // with per-voice stereo panning, unison gain normalization (1 / sqrt(N)), and wavetable position spread.
+    for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
     {
-        // Smooth authentic BBD/analog chorus emulation
-        chorusPhase += 0.00018f; // ~0.7 Hz LFO
-        if (chorusPhase > 2.0f * static_cast<float>(M_PI))
-            chorusPhase -= 2.0f * static_cast<float>(M_PI);
+        const auto& v = allocatedVoices[static_cast<size_t>(i)];
+        if (!v.active)
+            continue;
 
-        chorusBuffer[chorusWritePos] = mono;
+        Upd933Chip& chip = chips[static_cast<size_t>(v.chipIndex)];
 
-        const float modL = 140.0f + 40.0f * std::sin(chorusPhase);
-        const float modR = 140.0f + 40.0f * std::sin(chorusPhase + static_cast<float>(M_PI));
+        const WavetableRenderContext wtCtx1 {
+            wt1Active,
+            &wavetables[0],
+            std::clamp(smoothedWtPositions[0] + v.wtPositionOffset, 0.0f, 1.0f)
+        };
+        const WavetableRenderContext wtCtx2 {
+            wt2Active,
+            &wavetables[static_cast<size_t>(l2Idx)],
+            std::clamp(smoothedWtPositions[static_cast<size_t>(l2Idx)] + v.wtPositionOffset, 0.0f, 1.0f)
+        };
 
-        const int readIdxL = (chorusWritePos - static_cast<int>(modL) + CHORUS_BUF_SIZE) % CHORUS_BUF_SIZE;
-        const int readIdxR = (chorusWritePos - static_cast<int>(modR) + CHORUS_BUF_SIZE) % CHORUS_BUF_SIZE;
+        const int16_t s1 = chip.renderVoiceSample(v.v1, cosineTable, volumeTable, pitchTable, pitchFine, effDcw1Offset, &wtCtx1);
+        const int16_t s2 = chip.renderVoiceSample(v.v2, cosineTable, volumeTable, pitchTable, pitchFine, effDcw2Offset, &wtCtx2);
 
-        const float dL = chorusBuffer[readIdxL];
-        const float dR = chorusBuffer[readIdxR];
-
-        chorusWritePos = (chorusWritePos + 1) % CHORUS_BUF_SIZE;
-
-        outLeft  = softLimit(mono * 0.70f + dL * 0.35f);
-        outRight = softLimit(mono * 0.70f + dR * 0.35f);
+        const float pairSample = (static_cast<float>(static_cast<int32_t>(s1) + static_cast<int32_t>(s2)) / 32768.0f) * v.unisonGain;
+        totalLeft  += pairSample * v.panL;
+        totalRight += pairSample * v.panR;
     }
-    else
-    {
-        outLeft  = softLimit(f0 * 0.75f + f1 * 0.25f);
-        outRight = softLimit(f0 * 0.25f + f1 * 0.75f);
-    }
-    */
+
+    for (auto& chip : chips)
+        chip.sampleCount++;
 
     // Analog BBD Stereo Chorus (MN3209 x 3, 256-stage 3-phase ensemble)
     const float depth = std::clamp(chorusDepth, 0.0f, 1.0f);
@@ -1904,8 +2071,9 @@ void CZ1Engine::renderNativeSample(float& outLeft, float& outRight)
         bbdFastPhase += FAST_LFO_INC;
         if (bbdFastPhase >= TWO_PI) bbdFastPhase -= TWO_PI;
 
-        // 2. Pre-BBD anti-aliasing LPF (~9.0 kHz) + subtle soft saturation
-        bbdPreLpfState += PRE_LPF_ALPHA * (mono - bbdPreLpfState);
+        // 2. Pre-BBD anti-aliasing LPF (~9.0 kHz) + subtle soft saturation (mono sum into BBD lines)
+        const float monoForBbd = 0.5f * (totalLeft + totalRight);
+        bbdPreLpfState += PRE_LPF_ALPHA * (monoForBbd - bbdPreLpfState);
         const float preSat = std::tanh(bbdPreLpfState * 1.25f) / 1.25f;
 
         bbdBuffers[0][static_cast<size_t>(bbdWritePos)] = preSat;
@@ -1934,16 +2102,15 @@ void CZ1Engine::renderNativeSample(float& outLeft, float& outRight)
         bbdPostLpfL += POST_LPF_ALPHA * (postSatL - bbdPostLpfL);
         bbdPostLpfR += POST_LPF_ALPHA * (postSatR - bbdPostLpfR);
 
-        // 6. Mix Dry + Wet
-        outLeft  = softLimit(mono * 0.70f + bbdPostLpfL * 0.44f * depth);
-        outRight = softLimit(mono * 0.70f + bbdPostLpfR * 0.44f * depth);
+        // 6. Mix Stereo Dry (preserving UNISON stereo image) + Stereo BBD Wet
+        outLeft  = softLimit(totalLeft  * 0.70f + bbdPostLpfL * 0.44f * depth);
+        outRight = softLimit(totalRight * 0.70f + bbdPostLpfR * 0.44f * depth);
     }
     else
     {
-        // Chorus OFF or Depth == 0 -> center-panned dry mono signal equal on L/R
-        const float dryCentered = softLimit(mono);
-        outLeft  = dryCentered;
-        outRight = dryCentered;
+        // Chorus OFF or Depth == 0 -> preserve full stereo UNISON panning
+        outLeft  = softLimit(totalLeft);
+        outRight = softLimit(totalRight);
     }
 
     // AMP. AFTER TOUCH RANGE (00..15, Manual p.18-19)

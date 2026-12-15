@@ -1,7 +1,7 @@
 // license:BSD-3-Clause
 // copyright-holders:Devin Acker
 // Ported from MAME (upd933.cpp / upd933.h)
-import { CZ1PresetDef, EffectSettings, OscSourceMode, PresetLine, VibratoDef, clamp } from './types';
+import { CZ1PresetDef, EffectSettings, OscSourceMode, PresetLine, UnisonSettings, VibratoDef, clamp } from './types';
 import { WavetableData, sampleWavetableInterpolated } from './wavetable';
 
 export interface MidiCallbacks {
@@ -83,7 +83,14 @@ class CZ1AudioController {
       this.workletNode.port.postMessage(msg);
     } else {
       // Coalesce identical non-note messages so queue stays compact
-      if (msg.type === 'loadPatch' || msg.type === 'setEffect' || msg.type === 'setVolume' || msg.type === 'setChorus' || msg.type === 'setDcwOffset') {
+      if (
+        msg.type === 'loadPatch' ||
+        msg.type === 'setEffect' ||
+        msg.type === 'setVolume' ||
+        msg.type === 'setChorus' ||
+        msg.type === 'setDcwOffset' ||
+        msg.type === 'setUnison'
+      ) {
         this.pendingMessages = this.pendingMessages.filter((m) => m.type !== msg.type);
       } else if (
         msg.type === 'setLineSource' ||
@@ -129,6 +136,10 @@ class CZ1AudioController {
 
   public setDcwOffset(dcw1: number, dcw2: number) {
     this.post({ type: 'setDcwOffset', dcw1, dcw2 });
+  }
+
+  public setUnison(unison: Partial<UnisonSettings>) {
+    this.post({ type: 'setUnison', ...unison });
   }
 
   public setLineSource(lineIndex: 0 | 1, source: OscSourceMode) {

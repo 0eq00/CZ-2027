@@ -69,6 +69,13 @@ export interface EffectSettings {
   afterTouch: number; // 0..1
 }
 
+export interface UnisonSettings {
+  voices: number; // 1..7
+  detune: number; // 0.0..1.0
+  spread: number; // 0.0..1.0
+  wtSpread: number; // 0.0..1.0
+}
+
 export type ActiveEnvelopeKey = 'dco1' | 'dcw1' | 'dca1' | 'dco2' | 'dcw2' | 'dca2';
 
 export type OscSourceMode = 'sine' | 'wavetable';
@@ -80,7 +87,15 @@ export type LcdScreenMode =
   | 'effect_glide'
   | 'effect_bend'
   | 'effect_mwat'
+  | 'effect_unison'
   | 'vibrato';
+
+export const DEFAULT_UNISON_SETTINGS: UnisonSettings = {
+  voices: 1,
+  detune: 0.25,
+  spread: 0.5,
+  wtSpread: 0.0,
+};
 
 export const DEFAULT_EFFECT_SETTINGS: EffectSettings = {
   modulationOn: true,

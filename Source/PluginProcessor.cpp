@@ -240,6 +240,29 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
         0.0f));
 
+    params.push_back(std::make_unique<juce::AudioParameterInt>(
+        juce::ParameterID{"unisonVoices", 1},
+        "Unison Voices",
+        1, 7, 1));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"unisonDetune", 1},
+        "Unison Detune",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
+        0.25f));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"unisonSpread", 1},
+        "Unison Spread",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
+        0.50f));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"unisonWtSpread", 1},
+        "Unison WT Spread",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
+        0.0f));
+
     return { params.begin(), params.end() };
 }
 
@@ -269,6 +292,10 @@ CZ1AudioProcessor::CZ1AudioProcessor()
     wt2SourceParam       = parameters.getRawParameterValue ("wt2Source");
     wt1PositionParam     = parameters.getRawParameterValue ("wt1Position");
     wt2PositionParam     = parameters.getRawParameterValue ("wt2Position");
+    unisonVoicesParam    = parameters.getRawParameterValue ("unisonVoices");
+    unisonDetuneParam    = parameters.getRawParameterValue ("unisonDetune");
+    unisonSpreadParam    = parameters.getRawParameterValue ("unisonSpread");
+    unisonWtSpreadParam  = parameters.getRawParameterValue ("unisonWtSpread");
 }
 
 CZ1AudioProcessor::~CZ1AudioProcessor()
@@ -418,6 +445,14 @@ void CZ1AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.setWavetablePosition (0, wt1PositionParam->load());
     if (wt2PositionParam != nullptr)
         engine.setWavetablePosition (1, wt2PositionParam->load());
+    if (unisonVoicesParam != nullptr)
+        engine.setUnisonVoices (static_cast<int> (std::round (unisonVoicesParam->load())));
+    if (unisonDetuneParam != nullptr)
+        engine.setUnisonDetune (unisonDetuneParam->load());
+    if (unisonSpreadParam != nullptr)
+        engine.setUnisonSpread (unisonSpreadParam->load());
+    if (unisonWtSpreadParam != nullptr)
+        engine.setUnisonWtSpread (unisonWtSpreadParam->load());
 
     const float masterVol = (volumeParam != nullptr) ? volumeParam->load() : 0.85f;
 
@@ -578,11 +613,19 @@ std::unique_ptr<juce::XmlElement> CZ1AudioProcessor::createStateXml()
     const float curChorusDepth = (chorusDepthParam != nullptr) ? chorusDepthParam->load() : engine.getChorusDepth();
     const float curDcw1Offset = (dcw1DepthOffsetParam != nullptr) ? dcw1DepthOffsetParam->load() : engine.getDcw1DepthOffset();
     const float curDcw2Offset = (dcw2DepthOffsetParam != nullptr) ? dcw2DepthOffsetParam->load() : engine.getDcw2DepthOffset();
+    const int   curUnisonVoices   = (unisonVoicesParam != nullptr) ? static_cast<int> (std::round (unisonVoicesParam->load())) : engine.getUnisonVoices();
+    const float curUnisonDetune   = (unisonDetuneParam != nullptr) ? unisonDetuneParam->load() : engine.getUnisonDetune();
+    const float curUnisonSpread   = (unisonSpreadParam != nullptr) ? unisonSpreadParam->load() : engine.getUnisonSpread();
+    const float curUnisonWtSpread = (unisonWtSpreadParam != nullptr) ? unisonWtSpreadParam->load() : engine.getUnisonWtSpread();
     root->setAttribute ("masterVolume", static_cast<double> (curVol));
     root->setAttribute ("chorusEnabled", curChorus);
     root->setAttribute ("chorusDepth", static_cast<double> (curChorusDepth));
     root->setAttribute ("dcw1DepthOffset", static_cast<double> (curDcw1Offset));
     root->setAttribute ("dcw2DepthOffset", static_cast<double> (curDcw2Offset));
+    root->setAttribute ("unisonVoices", curUnisonVoices);
+    root->setAttribute ("unisonDetune", static_cast<double> (curUnisonDetune));
+    root->setAttribute ("unisonSpread", static_cast<double> (curUnisonSpread));
+    root->setAttribute ("unisonWtSpread", static_cast<double> (curUnisonWtSpread));
 
     // Wavetable source, position & file paths for Line 1 and Line 2
     auto* wtEl = root->createNewChildElement ("Wavetables");
@@ -650,6 +693,10 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
     bool restoredChorusDepthFromApvts = false;
     bool restoredDcw1OffsetFromApvts = false;
     bool restoredDcw2OffsetFromApvts = false;
+    bool restoredUnisonVoicesFromApvts = false;
+    bool restoredUnisonDetuneFromApvts = false;
+    bool restoredUnisonSpreadFromApvts = false;
+    bool restoredUnisonWtSpreadFromApvts = false;
 
     if (apvtsXml != nullptr)
     {
@@ -664,6 +711,10 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
                 if (id == "chorusDepth") restoredChorusDepthFromApvts = true;
                 if (id == "dcw1DepthOffset") restoredDcw1OffsetFromApvts = true;
                 if (id == "dcw2DepthOffset") restoredDcw2OffsetFromApvts = true;
+                if (id == "unisonVoices") restoredUnisonVoicesFromApvts = true;
+                if (id == "unisonDetune") restoredUnisonDetuneFromApvts = true;
+                if (id == "unisonSpread") restoredUnisonSpreadFromApvts = true;
+                if (id == "unisonWtSpread") restoredUnisonWtSpreadFromApvts = true;
             }
         }
         parameters.replaceState (juce::ValueTree::fromXml (*apvtsXml));
@@ -720,10 +771,54 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
         }
     }
 
+    if (!restoredUnisonVoicesFromApvts)
+    {
+        if (auto* p = parameters.getParameter ("unisonVoices"))
+        {
+            const int uv = xmlState.hasAttribute ("unisonVoices")
+                ? std::clamp (xmlState.getIntAttribute ("unisonVoices", 1), 1, 7)
+                : 1;
+            p->setValueNotifyingHost (p->convertTo0to1 (static_cast<float> (uv)));
+        }
+    }
+
+    if (!restoredUnisonDetuneFromApvts)
+    {
+        if (auto* p = parameters.getParameter ("unisonDetune"))
+        {
+            const float ud = xmlState.hasAttribute ("unisonDetune")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("unisonDetune", 0.25)), 0.0f, 1.0f)
+                : 0.25f;
+            p->setValueNotifyingHost (p->convertTo0to1 (ud));
+        }
+    }
+
+    if (!restoredUnisonSpreadFromApvts)
+    {
+        if (auto* p = parameters.getParameter ("unisonSpread"))
+        {
+            const float us = xmlState.hasAttribute ("unisonSpread")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("unisonSpread", 0.50)), 0.0f, 1.0f)
+                : 0.50f;
+            p->setValueNotifyingHost (p->convertTo0to1 (us));
+        }
+    }
+
+    if (!restoredUnisonWtSpreadFromApvts)
+    {
+        if (auto* p = parameters.getParameter ("unisonWtSpread"))
+        {
+            const float uw = xmlState.hasAttribute ("unisonWtSpread")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("unisonWtSpread", 0.0)), 0.0f, 1.0f)
+                : 0.0f;
+            p->setValueNotifyingHost (p->convertTo0to1 (uw));
+        }
+    }
+
     {
         const juce::ScopedLock sl (engineLock);
 
-        // Immediately sync Stereo Chorus, Depth & DCW Depth Offsets into DSP engine
+        // Immediately sync Stereo Chorus, Depth, DCW Depth Offsets & UNISON into DSP engine
         if (chorusParam != nullptr)
             engine.setChorusEnabled (*chorusParam > 0.5f);
         else if (xmlState.hasAttribute ("chorusEnabled"))
@@ -743,6 +838,26 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
             engine.setDcw2DepthOffset (dcw2DepthOffsetParam->load());
         else if (xmlState.hasAttribute ("dcw2DepthOffset"))
             engine.setDcw2DepthOffset (static_cast<float> (xmlState.getDoubleAttribute ("dcw2DepthOffset", 0.0)));
+
+        if (unisonVoicesParam != nullptr)
+            engine.setUnisonVoices (static_cast<int> (std::round (unisonVoicesParam->load())));
+        else if (xmlState.hasAttribute ("unisonVoices"))
+            engine.setUnisonVoices (xmlState.getIntAttribute ("unisonVoices", 1));
+
+        if (unisonDetuneParam != nullptr)
+            engine.setUnisonDetune (unisonDetuneParam->load());
+        else if (xmlState.hasAttribute ("unisonDetune"))
+            engine.setUnisonDetune (static_cast<float> (xmlState.getDoubleAttribute ("unisonDetune", 0.25)));
+
+        if (unisonSpreadParam != nullptr)
+            engine.setUnisonSpread (unisonSpreadParam->load());
+        else if (xmlState.hasAttribute ("unisonSpread"))
+            engine.setUnisonSpread (static_cast<float> (xmlState.getDoubleAttribute ("unisonSpread", 0.50)));
+
+        if (unisonWtSpreadParam != nullptr)
+            engine.setUnisonWtSpread (unisonWtSpreadParam->load());
+        else if (xmlState.hasAttribute ("unisonWtSpread"))
+            engine.setUnisonWtSpread (static_cast<float> (xmlState.getDoubleAttribute ("unisonWtSpread", 0.0)));
 
         // 2. Restore EFFECT SECTION & OVERALL ON/OFF switches
         const juce::XmlElement* effEl = isNewRoot ? xmlState.getChildByName ("EffectSettings") : &xmlState;

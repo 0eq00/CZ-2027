@@ -4,9 +4,11 @@ import {
   ActiveEnvelopeKey,
   CZ1PresetDef,
   DEFAULT_EFFECT_SETTINGS,
+  DEFAULT_UNISON_SETTINGS,
   EffectSettings,
   LcdScreenMode,
   OscSourceMode,
+  UnisonSettings,
   VibratoDef,
   chipWaveToPanelWave,
   clamp,
@@ -60,6 +62,7 @@ export function App() {
   const [dcw1Offset, setDcw1Offset] = useState<number>(0.0);
   const [dcw2Offset, setDcw2Offset] = useState<number>(0.0);
   const [effect, setEffect] = useState<EffectSettings>(DEFAULT_EFFECT_SETTINGS);
+  const [unison, setUnison] = useState<UnisonSettings>(DEFAULT_UNISON_SETTINGS);
 
   // Independent per-line Oscillator Source & Wavetable state (Line 1 = [0], Line 2 = [1])
   const [lineSources, setLineSources] = useState<[OscSourceMode, OscSourceMode]>(['sine', 'sine']);
@@ -70,6 +73,7 @@ export function App() {
   const [editingLine, setEditingLine] = useState<0 | 1>(0);
   const [lcdScreen, setLcdScreen] = useState<LcdScreenMode>('default');
   const [mwPage, setMwPage] = useState<number>(0);
+  const [unisonPage, setUnisonPage] = useState<number>(0);
   const [activeVoices, setActiveVoices] = useState<number>(0);
   const [activeNotes, setActiveNotes] = useState<Set<number>>(() => new Set());
   const [flashMsg, setFlashMsg] = useState<{ line1: string; line2: string } | null>(null);
@@ -114,6 +118,10 @@ export function App() {
   useEffect(() => {
     cz1Audio.setEffect(effect);
   }, [effect]);
+
+  useEffect(() => {
+    cz1Audio.setUnison(unison);
+  }, [unison]);
 
   // Sync per-line oscillator source, wavetable data, and frame morph position to AudioWorklet
   useEffect(() => {
@@ -229,6 +237,15 @@ export function App() {
       if (patch.glideOn && next.portamentoOn) next.portamentoOn = false;
       return next;
     });
+  }, []);
+
+  const updateUnison = useCallback((patch: Partial<UnisonSettings>) => {
+    setUnison((prev) => ({
+      voices: patch.voices !== undefined ? clamp(Math.round(patch.voices), 1, 7) : prev.voices,
+      detune: patch.detune !== undefined ? clamp(patch.detune, 0, 1) : prev.detune,
+      spread: patch.spread !== undefined ? clamp(patch.spread, 0, 1) : prev.spread,
+      wtSpread: patch.wtSpread !== undefined ? clamp(patch.wtSpread, 0, 1) : prev.wtSpread,
+    }));
   }, []);
 
   // Preset Selection
@@ -368,6 +385,7 @@ export function App() {
             chorusDepth,
             dcw1Offset,
             dcw2Offset,
+            unison,
             lineSources,
             wtPositions,
             wtFilePaths: [wavetables[0]?.name ?? '', wavetables[1]?.name ?? ''],
@@ -389,6 +407,7 @@ export function App() {
           setChorusDepth(parsed.chorusDepth);
           setDcw1Offset(parsed.dcw1Offset);
           setDcw2Offset(parsed.dcw2Offset);
+          setUnison(parsed.unison);
           setEffect(parsed.effect);
           setPresets(parsed.presets);
           setVibratos(parsed.vibratos);
@@ -416,6 +435,7 @@ export function App() {
       chorusDepth,
       dcw1Offset,
       dcw2Offset,
+      unison,
       lineSources,
       wtPositions,
       wavetables,
@@ -443,6 +463,7 @@ export function App() {
       chorusDepth,
       dcw1Offset,
       dcw2Offset,
+      unison,
       lineSources,
       wtPositions,
       wtFilePaths: [wavetables[0]?.name ?? '', wavetables[1]?.name ?? ''],
@@ -790,6 +811,44 @@ export function App() {
                   </button>
                 </div>
               ))}
+
+              {/* Full-width Super SAW UNISON Button + Status LED */}
+              <div className="col-span-2 flex flex-col items-center gap-1 pt-0.5">
+                <div
+                  className={`h-[4px] w-10 rounded-xs transition-all ${
+                    lcdScreen === 'effect_unison'
+                      ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.85)]'
+                      : unison.voices > 1
+                        ? 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.85)]'
+                        : 'bg-[#2c191d] border border-[#43262b]'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (lcdScreen === 'effect_unison') {
+                      setUnisonPage((p) => (p + 1) % 4);
+                    } else {
+                      setUnisonPage(0);
+                      setLcdScreen('effect_unison');
+                    }
+                  }}
+                  className={`flex h-9 w-full items-center justify-center gap-1.5 rounded border px-2 text-center font-display text-[10px] font-bold tracking-[0.16em] transition-colors cursor-pointer ${
+                    lcdScreen === 'effect_unison'
+                      ? 'border-cyan-400/70 bg-[#1e293b] text-white'
+                      : unison.voices > 1
+                        ? 'border-cyan-500/45 bg-[#12222d] text-cyan-200 hover:border-cyan-400'
+                        : 'border-[#2c3648] bg-[#171d29] text-slate-200 hover:border-slate-500 hover:bg-[#1e2636]'
+                  }`}
+                >
+                  <span>UNISON</span>
+                  {unison.voices > 1 && (
+                    <span className="font-lcd text-[9.5px] font-bold text-cyan-300">
+                      x{unison.voices}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
             {/* Vertical Performance Toggles + Analog BBD Chorus Depth */}
@@ -888,14 +947,18 @@ export function App() {
               preset={currentPreset}
               vibrato={currentVibrato}
               effect={effect}
+              unison={unison}
               activeVoices={activeVoices}
               screen={lcdScreen}
               mwPage={mwPage}
+              unisonPage={unisonPage}
               flashMessage={flashMsg}
               onChangeName={(name) => updateCurrentPreset((p) => ({ ...p, name }))}
               onChangeEffect={updateEffect}
+              onChangeUnison={updateUnison}
               onChangeVibrato={updateCurrentVibrato}
               onChangeMwPage={setMwPage}
+              onChangeUnisonPage={setUnisonPage}
               onCloseScreen={() => setLcdScreen('default')}
             />
 

@@ -1,11 +1,13 @@
 import {
   CZ1PresetDef,
   DEFAULT_EFFECT_SETTINGS,
+  DEFAULT_UNISON_SETTINGS,
   DetuneParams,
   EffectSettings,
   EnvelopeDef,
   OscSourceMode,
   PresetLine,
+  UnisonSettings,
   VibratoDef,
   clamp,
   clonePreset,
@@ -105,6 +107,7 @@ export interface CZ1StateSnapshot {
   chorusDepth: number;
   dcw1Offset: number;
   dcw2Offset: number;
+  unison: UnisonSettings;
   lineSources: [OscSourceMode, OscSourceMode];
   wtPositions: [number, number];
   wtFilePaths: [string, string];
@@ -122,6 +125,7 @@ export interface CZ1ParsedState {
   chorusDepth: number;
   dcw1Offset: number;
   dcw2Offset: number;
+  unison: UnisonSettings;
   lineSources: [OscSourceMode, OscSourceMode];
   wtPositions: [number, number];
   wtFilePaths: [string, string];
@@ -278,10 +282,16 @@ export function serializeStateToXml(state: CZ1StateSnapshot): string {
 
   const eff = state.effect;
 
+  const uni = state.unison ?? DEFAULT_UNISON_SETTINGS;
+  const uniVoices = clamp(Math.round(uni.voices), 1, 7);
+  const uniDetune = clamp(uni.detune, 0, 1);
+  const uniSpread = clamp(uni.spread, 0, 1);
+  const uniWtSpread = clamp(uni.wtSpread, 0, 1);
+
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '',
-    `<CZ1State version="2" masterVolume="${state.volume}" chorusEnabled="${boolAttr(state.chorusEnabled)}" chorusDepth="${state.chorusDepth}" dcw1DepthOffset="${state.dcw1Offset}" dcw2DepthOffset="${state.dcw2Offset}">`,
+    `<CZ1State version="2" masterVolume="${state.volume}" chorusEnabled="${boolAttr(state.chorusEnabled)}" chorusDepth="${state.chorusDepth}" dcw1DepthOffset="${state.dcw1Offset}" dcw2DepthOffset="${state.dcw2Offset}" unisonVoices="${uniVoices}" unisonDetune="${uniDetune}" unisonSpread="${uniSpread}" unisonWtSpread="${uniWtSpread}">`,
     '  <CZ1Params>',
     `    <PARAM id="volume" value="${state.volume}"/>`,
     `    <PARAM id="chorus" value="${boolAttr(state.chorusEnabled)}"/>`,
@@ -292,6 +302,10 @@ export function serializeStateToXml(state: CZ1StateSnapshot): string {
     `    <PARAM id="wt2Source" value="${wt2Src}"/>`,
     `    <PARAM id="wt1Position" value="${state.wtPositions[0]}"/>`,
     `    <PARAM id="wt2Position" value="${state.wtPositions[1]}"/>`,
+    `    <PARAM id="unisonVoices" value="${uniVoices}"/>`,
+    `    <PARAM id="unisonDetune" value="${uniDetune}"/>`,
+    `    <PARAM id="unisonSpread" value="${uniSpread}"/>`,
+    `    <PARAM id="unisonWtSpread" value="${uniWtSpread}"/>`,
     '  </CZ1Params>',
     `  <Wavetables wt1Source="${wt1Src}" wt2Source="${wt2Src}" wt1Position="${state.wtPositions[0]}" wt2Position="${state.wtPositions[1]}" wt1FilePath="${escapeXmlAttr(state.wtFilePaths[0])}" wt2FilePath="${escapeXmlAttr(state.wtFilePaths[1])}"/>`,
     `  <EffectSettings modulationOn="${boolAttr(eff.modulationOn)}" portamentoOn="${boolAttr(eff.portamentoOn)}" glideOn="${boolAttr(eff.glideOn)}" soloOn="${boolAttr(eff.soloOn)}" portamentoSweep="${eff.portamentoSweep}" portamentoTime="${eff.portamentoTime}" glideNote="${eff.glideNote}" glideTime="${eff.glideTime}" bendRange="${eff.bendRange}" modWheelDepth="${eff.modWheelDepth}" modAfterTouchDepth="${eff.modAfterTouchDepth}" ampAfterTouchRange="${eff.ampAfterTouchRange}"/>`,
@@ -447,6 +461,12 @@ export function parseStateFromXml(xmlText: string, currentState: CZ1StateSnapsho
   const chorusDepth = readApvtsFloat('chorusDepth', 'chorusDepth', 0.4, 0, 1);
   const dcw1Offset = readApvtsFloat('dcw1DepthOffset', 'dcw1DepthOffset', 0, -1, 1);
   const dcw2Offset = readApvtsFloat('dcw2DepthOffset', 'dcw2DepthOffset', 0, -1, 1);
+  const unison: UnisonSettings = {
+    voices: Math.round(readApvtsFloat('unisonVoices', 'unisonVoices', DEFAULT_UNISON_SETTINGS.voices, 1, 7)),
+    detune: readApvtsFloat('unisonDetune', 'unisonDetune', DEFAULT_UNISON_SETTINGS.detune, 0, 1),
+    spread: readApvtsFloat('unisonSpread', 'unisonSpread', DEFAULT_UNISON_SETTINGS.spread, 0, 1),
+    wtSpread: readApvtsFloat('unisonWtSpread', 'unisonWtSpread', DEFAULT_UNISON_SETTINGS.wtSpread, 0, 1),
+  };
 
   // Wavetables metadata
   const wtEl = isNewRoot ? findDirectChild(root, 'Wavetables') : null;
@@ -603,6 +623,7 @@ export function parseStateFromXml(xmlText: string, currentState: CZ1StateSnapsho
     chorusDepth,
     dcw1Offset,
     dcw2Offset,
+    unison,
     lineSources,
     wtPositions,
     wtFilePaths,

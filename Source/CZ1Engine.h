@@ -87,7 +87,7 @@ public:
 
     struct VoicePairDef
     {
-        int chipIndex = 0; // 0 or 1
+        int chipIndex = 0; // 0..7
         int v1 = 7;        // Line 1 voice (odd)
         int v2 = 2;        // Line 2 voice (even)
     };
@@ -129,6 +129,15 @@ public:
         float currentPitchUnits = static_cast<float>(0x6a00);
         float targetPitchUnits  = static_cast<float>(0x6a00);
         float pitchGlideStep    = 0.0f;
+
+        // Super SAW UNISON per-voice parameters
+        int   unisonIndex = 0;
+        int   unisonCount = 1;
+        int   unisonPitchOffset = 0;
+        float unisonGain = 1.0f;
+        float panL = 1.0f;
+        float panR = 1.0f;
+        float wtPositionOffset = 0.0f;
     };
 
     struct Upd933Chip
@@ -240,6 +249,16 @@ public:
     void setChorusDepth(float depth) { chorusDepth = std::clamp(depth, 0.0f, 1.0f); }
     float getChorusDepth() const { return chorusDepth; }
 
+    // Super SAW UNISON parameters
+    void  setUnisonVoices(int voices) { unisonVoices = std::clamp(voices, 1, 7); }
+    int   getUnisonVoices() const { return unisonVoices; }
+    void  setUnisonDetune(float detune);
+    float getUnisonDetune() const { return unisonDetune; }
+    void  setUnisonSpread(float spread);
+    float getUnisonSpread() const { return unisonSpread; }
+    void  setUnisonWtSpread(float wtSpread);
+    float getUnisonWtSpread() const { return unisonWtSpread; }
+
     void setDcw1DepthOffset(float offset) { dcw1DepthOffset = std::clamp(offset, -1.0f, 1.0f); }
     float getDcw1DepthOffset() const { return dcw1DepthOffset; }
     void setDcw2DepthOffset(float offset) { dcw2DepthOffset = std::clamp(offset, -1.0f, 1.0f); }
@@ -286,7 +305,11 @@ private:
     static float getDurationSecondsForTime(int timeVal);
     void initTables();
     void processEnvelopeSequencer();
-    int  findVoiceToAllocate(int midiNote);
+    int  findVoiceToAllocate(int midiNote, const std::array<bool, 32>& excludeMask);
+    void allocateUnisonVoices(int midiNote, int count, std::array<int, 7>& outIndices);
+    void computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& outPitchOffset, float& outPanL, float& outPanR, float& outWtOffset) const;
+    void updateActiveUnisonVoices();
+    void silenceVoicePair(int pairIdx);
     float readBbdLine(int lineIndex, float delaySamples) const;
 
     uint16_t cosineTable[0x800] = {0};
@@ -294,24 +317,27 @@ private:
     uint16_t pitchFine[0x200] = {0};
     uint16_t volumeTable[0x200] = {0};
 
-    Upd933Chip chip0;
-    Upd933Chip chip1;
+    static constexpr int NUM_CHIPS = 8;
+    static constexpr int NUM_VOICE_PAIRS = 32;
+    std::array<Upd933Chip, NUM_CHIPS> chips;
 
-    static constexpr int NUM_VOICE_PAIRS = 8;
     const VoicePairDef voicePairs[NUM_VOICE_PAIRS] = {
-        // Interleaved dual-line voice pairs alternating between Chip 0 and Chip 1 for load balancing
-        {0, 7, 2}, // Pair 0 (Chip 0)
-        {1, 7, 2}, // Pair 1 (Chip 1)
-        {0, 1, 4}, // Pair 2 (Chip 0)
-        {1, 1, 4}, // Pair 3 (Chip 1)
-        {0, 3, 6}, // Pair 4 (Chip 0)
-        {1, 3, 6}, // Pair 5 (Chip 1)
-        {0, 5, 0}, // Pair 6 (Chip 0)
-        {1, 5, 0}  // Pair 7 (Chip 1)
+        // Interleaved dual-line voice pairs across 8 uPD933 chips (32 pairs = 64 oscillators)
+        {0, 7, 2}, {1, 7, 2}, {2, 7, 2}, {3, 7, 2}, {4, 7, 2}, {5, 7, 2}, {6, 7, 2}, {7, 7, 2},
+        {0, 1, 4}, {1, 1, 4}, {2, 1, 4}, {3, 1, 4}, {4, 1, 4}, {5, 1, 4}, {6, 1, 4}, {7, 1, 4},
+        {0, 3, 6}, {1, 3, 6}, {2, 3, 6}, {3, 3, 6}, {4, 3, 6}, {5, 3, 6}, {6, 3, 6}, {7, 3, 6},
+        {0, 5, 0}, {1, 5, 0}, {2, 5, 0}, {3, 5, 0}, {4, 5, 0}, {5, 5, 0}, {6, 5, 0}, {7, 5, 0}
     };
 
     std::array<NoteVoice, NUM_VOICE_PAIRS> allocatedVoices;
     uint64_t globalNoteCounter = 0;
+
+    // Super SAW UNISON settings
+    int      unisonVoices = 1;
+    float    unisonDetune = 0.25f;
+    float    unisonSpread = 0.50f;
+    float    unisonWtSpread = 0.0f;
+    uint32_t unisonPhaseSeed = 0x12345678u;
 
     bool chorusEnabled = true;
     bool sustainPedal = false;
