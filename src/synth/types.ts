@@ -72,6 +72,7 @@ export interface EffectSettings {
 export interface UnisonSettings {
   voices: number; // 1..7
   detune: number; // 0.0..1.0
+  mix: number; // 0.0..1.0
   spread: number; // 0.0..1.0
   wtSpread: number; // 0.0..1.0
 }
@@ -93,6 +94,7 @@ export type LcdScreenMode =
 export const DEFAULT_UNISON_SETTINGS: UnisonSettings = {
   voices: 1,
   detune: 0.25,
+  mix: 0.75,
   spread: 0.5,
   wtSpread: 0.0,
 };

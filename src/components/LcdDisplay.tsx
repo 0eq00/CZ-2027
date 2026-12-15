@@ -55,8 +55,8 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
   const voiceSuffix = effect.soloOn
     ? `/ ${unison.voices} MONO${uniTag}`
     : preset.lineMode === 0 || preset.lineMode === 1
-      ? `/ 32 SINGLE${uniTag}`
-      : `/ 32 DUAL${uniTag}`;
+      ? `/ 64 SINGLE${uniTag}`
+      : `/ 64 DUAL${uniTag}`;
 
   // Render content for active LCD mode
   const renderBody = () => {
@@ -317,17 +317,19 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
     }
 
     if (screen === 'effect_unison') {
-      const page = clamp(unisonPage, 0, 3);
+      const page = clamp(unisonPage, 0, 4);
       const isVoices = page === 0;
-      const labels = ['VOICES =', 'DETUNE =', 'SPREAD =', 'WT SPREAD ='];
+      const labels = ['VOICES =', 'DETUNE =', 'MIX =', 'SPREAD =', 'WT SPREAD ='];
       const curVal =
         page === 0
           ? clamp(Math.round(unison.voices), 1, 7)
           : page === 1
             ? clamp(Math.round(unison.detune * 99), 0, 99)
             : page === 2
-              ? clamp(Math.round(unison.spread * 99), 0, 99)
-              : clamp(Math.round(unison.wtSpread * 99), 0, 99);
+              ? clamp(Math.round(unison.mix * 99), 0, 99)
+              : page === 3
+                ? clamp(Math.round(unison.spread * 99), 0, 99)
+                : clamp(Math.round(unison.wtSpread * 99), 0, 99);
       const minVal = isVoices ? 1 : 0;
       const maxVal = isVoices ? 7 : 99;
 
@@ -335,7 +337,8 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
         const next = clamp(Math.round(nextRaw), minVal, maxVal);
         if (page === 0) onChangeUnison({ voices: next });
         else if (page === 1) onChangeUnison({ detune: next / 99 });
-        else if (page === 2) onChangeUnison({ spread: next / 99 });
+        else if (page === 2) onChangeUnison({ mix: next / 99 });
+        else if (page === 3) onChangeUnison({ spread: next / 99 });
         else onChangeUnison({ wtSpread: next / 99 });
       };
 
@@ -348,10 +351,10 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => onChangeUnisonPage((page + 1) % 4)}
+                onClick={() => onChangeUnisonPage((page + 1) % 5)}
                 className="rounded border border-cyan-500/40 bg-cyan-950/60 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200 hover:bg-cyan-900/60 cursor-pointer"
               >
-                PG {page + 1}/4
+                PG {page + 1}/5
               </button>
               <button
                 type="button"

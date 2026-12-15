@@ -99,6 +99,7 @@ private:
     std::atomic<float>* wt2PositionParam = nullptr;
     std::atomic<float>* unisonVoicesParam = nullptr;
     std::atomic<float>* unisonDetuneParam = nullptr;
+    std::atomic<float>* unisonMixParam = nullptr;
     std::atomic<float>* unisonSpreadParam = nullptr;
     std::atomic<float>* unisonWtSpreadParam = nullptr;
     std::atomic<uint64_t> stateRevision { 0 };

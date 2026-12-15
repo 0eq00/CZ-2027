@@ -2216,7 +2216,7 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
                 }
                 else if (target == LcdScreen::EffectUnison)
                 {
-                    unisonPage = (unisonPage + 1) % 4;
+                    unisonPage = (unisonPage + 1) % 5;
                     cursorField = 0;
                 }
                 else
@@ -2958,7 +2958,7 @@ void CZ1AudioProcessorEditor::updateLcdInlineControls()
     if (currentScreen == LcdScreen::EffectMwAt)
         lcdNextBtn.setButtonText ("PG " + juce::String (mwPage + 1) + "/3");
     else if (currentScreen == LcdScreen::EffectUnison)
-        lcdNextBtn.setButtonText ("PG " + juce::String (unisonPage + 1) + "/4");
+        lcdNextBtn.setButtonText ("PG " + juce::String (unisonPage + 1) + "/5");
     else
         lcdNextBtn.setButtonText ("FIELD");
 
@@ -3122,7 +3122,8 @@ void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
         else
         {
             const char* paramId = (unisonPage == 1) ? "unisonDetune"
-                                : (unisonPage == 2) ? "unisonSpread"
+                                : (unisonPage == 2) ? "unisonMix"
+                                : (unisonPage == 3) ? "unisonSpread"
                                                     : "unisonWtSpread";
             if (auto* p = vts.getParameter (paramId))
             {
@@ -3134,7 +3135,8 @@ void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
                 p->endChangeGesture();
                 const juce::ScopedLock sl (audioProcessor.getEngineLock());
                 if (unisonPage == 1)      audioProcessor.getEngine().setUnisonDetune (nextNorm);
-                else if (unisonPage == 2) audioProcessor.getEngine().setUnisonSpread (nextNorm);
+                else if (unisonPage == 2) audioProcessor.getEngine().setUnisonMix (nextNorm);
+                else if (unisonPage == 3) audioProcessor.getEngine().setUnisonSpread (nextNorm);
                 else                      audioProcessor.getEngine().setUnisonWtSpread (nextNorm);
             }
         }
@@ -3181,7 +3183,7 @@ void CZ1AudioProcessorEditor::cycleEffectField()
     }
     else if (currentScreen == LcdScreen::EffectUnison)
     {
-        unisonPage = (unisonPage + 1) % 4;
+        unisonPage = (unisonPage + 1) % 5;
         cursorField = 0;
         updateLcdInlineControls();
     }
@@ -3597,6 +3599,7 @@ void CZ1AudioProcessorEditor::timerCallback()
     float dcwOff = 0.0f;
     int curUnisonVoices = 1;
     float curUnisonDetune = 0.25f;
+    float curUnisonMix = 0.75f;
     float curUnisonSpread = 0.50f;
     float curUnisonWtSpread = 0.0f;
     {
@@ -3609,6 +3612,7 @@ void CZ1AudioProcessorEditor::timerCallback()
         dcwOff = (activeLine == 0 || p.lineMode == 2) ? eng.getDcw1DepthOffset() : eng.getDcw2DepthOffset();
         curUnisonVoices   = eng.getUnisonVoices();
         curUnisonDetune   = eng.getUnisonDetune();
+        curUnisonMix      = eng.getUnisonMix();
         curUnisonSpread   = eng.getUnisonSpread();
         curUnisonWtSpread = eng.getUnisonWtSpread();
     }
@@ -3617,6 +3621,8 @@ void CZ1AudioProcessorEditor::timerCallback()
         curUnisonVoices = static_cast<int> (std::round (p->load()));
     if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonDetune"))
         curUnisonDetune = p->load();
+    if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonMix"))
+        curUnisonMix = p->load();
     if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonSpread"))
         curUnisonSpread = p->load();
     if (const auto* p = audioProcessor.getVTS().getRawParameterValue ("unisonWtSpread"))
@@ -3644,6 +3650,7 @@ void CZ1AudioProcessorEditor::timerCallback()
     const bool unisonChanged =
         curUnisonVoices != lastObservedUnisonVoices ||
         std::abs (curUnisonDetune - lastObservedUnisonDetune) > 0.002f ||
+        std::abs (curUnisonMix - lastObservedUnisonMix) > 0.002f ||
         std::abs (curUnisonSpread - lastObservedUnisonSpread) > 0.002f ||
         std::abs (curUnisonWtSpread - lastObservedUnisonWtSpread) > 0.002f;
 
@@ -3671,6 +3678,7 @@ void CZ1AudioProcessorEditor::timerCallback()
         lastObservedEffect = curEff;
         lastObservedUnisonVoices   = curUnisonVoices;
         lastObservedUnisonDetune   = curUnisonDetune;
+        lastObservedUnisonMix      = curUnisonMix;
         lastObservedUnisonSpread   = curUnisonSpread;
         lastObservedUnisonWtSpread = curUnisonWtSpread;
         repaint();
@@ -3680,6 +3688,7 @@ void CZ1AudioProcessorEditor::timerCallback()
         lastObservedEffect = curEff;
         lastObservedUnisonVoices   = curUnisonVoices;
         lastObservedUnisonDetune   = curUnisonDetune;
+        lastObservedUnisonMix      = curUnisonMix;
         lastObservedUnisonSpread   = curUnisonSpread;
         lastObservedUnisonWtSpread = curUnisonWtSpread;
         repaint();
@@ -3748,6 +3757,8 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
                 : engine.getUnisonVoices();
             const int detune0to99 = std::clamp (static_cast<int> (std::round (
                 ((vts.getRawParameterValue ("unisonDetune") != nullptr) ? vts.getRawParameterValue ("unisonDetune")->load() : engine.getUnisonDetune()) * 99.0f)), 0, 99);
+            const int mix0to99 = std::clamp (static_cast<int> (std::round (
+                ((vts.getRawParameterValue ("unisonMix") != nullptr) ? vts.getRawParameterValue ("unisonMix")->load() : engine.getUnisonMix()) * 99.0f)), 0, 99);
             const int spread0to99 = std::clamp (static_cast<int> (std::round (
                 ((vts.getRawParameterValue ("unisonSpread") != nullptr) ? vts.getRawParameterValue ("unisonSpread")->load() : engine.getUnisonSpread()) * 99.0f)), 0, 99);
             const int wtSpread0to99 = std::clamp (static_cast<int> (std::round (
@@ -3758,6 +3769,8 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
             if (unisonPage == 1)
                 return { pad16 ("     UNISON"), pad16 ("   DETUNE = " + fmt2 (detune0to99)), 1, 12, 2 };
             if (unisonPage == 2)
+                return { pad16 ("     UNISON"), pad16 ("      MIX = " + fmt2 (mix0to99)), 1, 12, 2 };
+            if (unisonPage == 3)
                 return { pad16 ("     UNISON"), pad16 ("   SPREAD = " + fmt2 (spread0to99)), 1, 12, 2 };
             return { pad16 ("     UNISON"), pad16 (" WT SPREAD = " + fmt2 (wtSpread0to99)), 1, 13, 2 };
         }
@@ -3987,8 +4000,8 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
         const juce::String voiceSuffix = curEff.soloOn
             ? (curUnisonVoices > 1 ? (" / " + juce::String (curUnisonVoices) + " MONO U" + juce::String (curUnisonVoices)) : " / 1 MONO")
             : (curUnisonVoices > 1
-                ? (" / 32 U" + juce::String (curUnisonVoices))
-                : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 32 SINGLE" : " / 32 DUAL"));
+                ? (" / 64 U" + juce::String (curUnisonVoices))
+                : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 64 SINGLE" : " / 64 DUAL"));
         const juce::String voicesStr = "VOICES ACTIVE: " + juce::String (activeVoices) + voiceSuffix;
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::bold));
         g.setColour (activeVoices > 0 ? kColCyanBright : kColCyan.withAlpha (0.78f));

@@ -243,6 +243,7 @@ export function App() {
     setUnison((prev) => ({
       voices: patch.voices !== undefined ? clamp(Math.round(patch.voices), 1, 7) : prev.voices,
       detune: patch.detune !== undefined ? clamp(patch.detune, 0, 1) : prev.detune,
+      mix: patch.mix !== undefined ? clamp(patch.mix, 0, 1) : prev.mix,
       spread: patch.spread !== undefined ? clamp(patch.spread, 0, 1) : prev.spread,
       wtSpread: patch.wtSpread !== undefined ? clamp(patch.wtSpread, 0, 1) : prev.wtSpread,
     }));
@@ -827,7 +828,7 @@ export function App() {
                   type="button"
                   onClick={() => {
                     if (lcdScreen === 'effect_unison') {
-                      setUnisonPage((p) => (p + 1) % 4);
+                      setUnisonPage((p) => (p + 1) % 5);
                     } else {
                       setUnisonPage(0);
                       setLcdScreen('effect_unison');

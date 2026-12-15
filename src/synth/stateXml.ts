@@ -285,13 +285,14 @@ export function serializeStateToXml(state: CZ1StateSnapshot): string {
   const uni = state.unison ?? DEFAULT_UNISON_SETTINGS;
   const uniVoices = clamp(Math.round(uni.voices), 1, 7);
   const uniDetune = clamp(uni.detune, 0, 1);
+  const uniMix = clamp(uni.mix, 0, 1);
   const uniSpread = clamp(uni.spread, 0, 1);
   const uniWtSpread = clamp(uni.wtSpread, 0, 1);
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '',
-    `<CZ1State version="2" masterVolume="${state.volume}" chorusEnabled="${boolAttr(state.chorusEnabled)}" chorusDepth="${state.chorusDepth}" dcw1DepthOffset="${state.dcw1Offset}" dcw2DepthOffset="${state.dcw2Offset}" unisonVoices="${uniVoices}" unisonDetune="${uniDetune}" unisonSpread="${uniSpread}" unisonWtSpread="${uniWtSpread}">`,
+    `<CZ1State version="2" masterVolume="${state.volume}" chorusEnabled="${boolAttr(state.chorusEnabled)}" chorusDepth="${state.chorusDepth}" dcw1DepthOffset="${state.dcw1Offset}" dcw2DepthOffset="${state.dcw2Offset}" unisonVoices="${uniVoices}" unisonDetune="${uniDetune}" unisonMix="${uniMix}" unisonSpread="${uniSpread}" unisonWtSpread="${uniWtSpread}">`,
     '  <CZ1Params>',
     `    <PARAM id="volume" value="${state.volume}"/>`,
     `    <PARAM id="chorus" value="${boolAttr(state.chorusEnabled)}"/>`,
@@ -304,6 +305,7 @@ export function serializeStateToXml(state: CZ1StateSnapshot): string {
     `    <PARAM id="wt2Position" value="${state.wtPositions[1]}"/>`,
     `    <PARAM id="unisonVoices" value="${uniVoices}"/>`,
     `    <PARAM id="unisonDetune" value="${uniDetune}"/>`,
+    `    <PARAM id="unisonMix" value="${uniMix}"/>`,
     `    <PARAM id="unisonSpread" value="${uniSpread}"/>`,
     `    <PARAM id="unisonWtSpread" value="${uniWtSpread}"/>`,
     '  </CZ1Params>',
@@ -464,6 +466,7 @@ export function parseStateFromXml(xmlText: string, currentState: CZ1StateSnapsho
   const unison: UnisonSettings = {
     voices: Math.round(readApvtsFloat('unisonVoices', 'unisonVoices', DEFAULT_UNISON_SETTINGS.voices, 1, 7)),
     detune: readApvtsFloat('unisonDetune', 'unisonDetune', DEFAULT_UNISON_SETTINGS.detune, 0, 1),
+    mix: readApvtsFloat('unisonMix', 'unisonMix', DEFAULT_UNISON_SETTINGS.mix, 0, 1),
     spread: readApvtsFloat('unisonSpread', 'unisonSpread', DEFAULT_UNISON_SETTINGS.spread, 0, 1),
     wtSpread: readApvtsFloat('unisonWtSpread', 'unisonWtSpread', DEFAULT_UNISON_SETTINGS.wtSpread, 0, 1),
   };

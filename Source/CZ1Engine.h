@@ -87,7 +87,7 @@ public:
 
     struct VoicePairDef
     {
-        int chipIndex = 0; // 0..7
+        int chipIndex = 0; // 0..15
         int v1 = 7;        // Line 1 voice (odd)
         int v2 = 2;        // Line 2 voice (even)
     };
@@ -254,6 +254,8 @@ public:
     int   getUnisonVoices() const { return unisonVoices; }
     void  setUnisonDetune(float detune);
     float getUnisonDetune() const { return unisonDetune; }
+    void  setUnisonMix(float mix);
+    float getUnisonMix() const { return unisonMix; }
     void  setUnisonSpread(float spread);
     float getUnisonSpread() const { return unisonSpread; }
     void  setUnisonWtSpread(float wtSpread);
@@ -305,9 +307,12 @@ private:
     static float getDurationSecondsForTime(int timeVal);
     void initTables();
     void processEnvelopeSequencer();
-    int  findVoiceToAllocate(int midiNote, const std::array<bool, 32>& excludeMask);
+    static constexpr int NUM_CHIPS = 16;
+    static constexpr int NUM_VOICE_PAIRS = 64;
+
+    int  findVoiceToAllocate(int midiNote, const std::array<bool, NUM_VOICE_PAIRS>& excludeMask);
     void allocateUnisonVoices(int midiNote, int count, std::array<int, 7>& outIndices);
-    void computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& outPitchOffset, float& outPanL, float& outPanR, float& outWtOffset) const;
+    void computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& outPitchOffset, float& outPanL, float& outPanR, float& outWtOffset, float& outVoiceGain) const;
     void updateActiveUnisonVoices();
     void silenceVoicePair(int pairIdx);
     float readBbdLine(int lineIndex, float delaySamples) const;
@@ -317,16 +322,18 @@ private:
     uint16_t pitchFine[0x200] = {0};
     uint16_t volumeTable[0x200] = {0};
 
-    static constexpr int NUM_CHIPS = 8;
-    static constexpr int NUM_VOICE_PAIRS = 32;
     std::array<Upd933Chip, NUM_CHIPS> chips;
 
     const VoicePairDef voicePairs[NUM_VOICE_PAIRS] = {
-        // Interleaved dual-line voice pairs across 8 uPD933 chips (32 pairs = 64 oscillators)
-        {0, 7, 2}, {1, 7, 2}, {2, 7, 2}, {3, 7, 2}, {4, 7, 2}, {5, 7, 2}, {6, 7, 2}, {7, 7, 2},
-        {0, 1, 4}, {1, 1, 4}, {2, 1, 4}, {3, 1, 4}, {4, 1, 4}, {5, 1, 4}, {6, 1, 4}, {7, 1, 4},
-        {0, 3, 6}, {1, 3, 6}, {2, 3, 6}, {3, 3, 6}, {4, 3, 6}, {5, 3, 6}, {6, 3, 6}, {7, 3, 6},
-        {0, 5, 0}, {1, 5, 0}, {2, 5, 0}, {3, 5, 0}, {4, 5, 0}, {5, 5, 0}, {6, 5, 0}, {7, 5, 0}
+        // Interleaved dual-line voice pairs across 16 uPD933 chips (64 pairs = 128 oscillators)
+        { 0, 7, 2}, { 1, 7, 2}, { 2, 7, 2}, { 3, 7, 2}, { 4, 7, 2}, { 5, 7, 2}, { 6, 7, 2}, { 7, 7, 2},
+        { 8, 7, 2}, { 9, 7, 2}, {10, 7, 2}, {11, 7, 2}, {12, 7, 2}, {13, 7, 2}, {14, 7, 2}, {15, 7, 2},
+        { 0, 1, 4}, { 1, 1, 4}, { 2, 1, 4}, { 3, 1, 4}, { 4, 1, 4}, { 5, 1, 4}, { 6, 1, 4}, { 7, 1, 4},
+        { 8, 1, 4}, { 9, 1, 4}, {10, 1, 4}, {11, 1, 4}, {12, 1, 4}, {13, 1, 4}, {14, 1, 4}, {15, 1, 4},
+        { 0, 3, 6}, { 1, 3, 6}, { 2, 3, 6}, { 3, 3, 6}, { 4, 3, 6}, { 5, 3, 6}, { 6, 3, 6}, { 7, 3, 6},
+        { 8, 3, 6}, { 9, 3, 6}, {10, 3, 6}, {11, 3, 6}, {12, 3, 6}, {13, 3, 6}, {14, 3, 6}, {15, 3, 6},
+        { 0, 5, 0}, { 1, 5, 0}, { 2, 5, 0}, { 3, 5, 0}, { 4, 5, 0}, { 5, 5, 0}, { 6, 5, 0}, { 7, 5, 0},
+        { 8, 5, 0}, { 9, 5, 0}, {10, 5, 0}, {11, 5, 0}, {12, 5, 0}, {13, 5, 0}, {14, 5, 0}, {15, 5, 0}
     };
 
     std::array<NoteVoice, NUM_VOICE_PAIRS> allocatedVoices;
@@ -335,6 +342,7 @@ private:
     // Super SAW UNISON settings
     int      unisonVoices = 1;
     float    unisonDetune = 0.25f;
+    float    unisonMix = 0.75f;
     float    unisonSpread = 0.50f;
     float    unisonWtSpread = 0.0f;
     uint32_t unisonPhaseSeed = 0x12345678u;

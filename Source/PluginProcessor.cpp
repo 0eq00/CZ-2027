@@ -252,6 +252,12 @@ static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
         0.25f));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"unisonMix", 1},
+        "Unison Mix",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
+        0.75f));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"unisonSpread", 1},
         "Unison Spread",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f),
@@ -294,6 +300,7 @@ CZ1AudioProcessor::CZ1AudioProcessor()
     wt2PositionParam     = parameters.getRawParameterValue ("wt2Position");
     unisonVoicesParam    = parameters.getRawParameterValue ("unisonVoices");
     unisonDetuneParam    = parameters.getRawParameterValue ("unisonDetune");
+    unisonMixParam       = parameters.getRawParameterValue ("unisonMix");
     unisonSpreadParam    = parameters.getRawParameterValue ("unisonSpread");
     unisonWtSpreadParam  = parameters.getRawParameterValue ("unisonWtSpread");
 }
@@ -449,6 +456,8 @@ void CZ1AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.setUnisonVoices (static_cast<int> (std::round (unisonVoicesParam->load())));
     if (unisonDetuneParam != nullptr)
         engine.setUnisonDetune (unisonDetuneParam->load());
+    if (unisonMixParam != nullptr)
+        engine.setUnisonMix (unisonMixParam->load());
     if (unisonSpreadParam != nullptr)
         engine.setUnisonSpread (unisonSpreadParam->load());
     if (unisonWtSpreadParam != nullptr)
@@ -615,6 +624,7 @@ std::unique_ptr<juce::XmlElement> CZ1AudioProcessor::createStateXml()
     const float curDcw2Offset = (dcw2DepthOffsetParam != nullptr) ? dcw2DepthOffsetParam->load() : engine.getDcw2DepthOffset();
     const int   curUnisonVoices   = (unisonVoicesParam != nullptr) ? static_cast<int> (std::round (unisonVoicesParam->load())) : engine.getUnisonVoices();
     const float curUnisonDetune   = (unisonDetuneParam != nullptr) ? unisonDetuneParam->load() : engine.getUnisonDetune();
+    const float curUnisonMix      = (unisonMixParam != nullptr) ? unisonMixParam->load() : engine.getUnisonMix();
     const float curUnisonSpread   = (unisonSpreadParam != nullptr) ? unisonSpreadParam->load() : engine.getUnisonSpread();
     const float curUnisonWtSpread = (unisonWtSpreadParam != nullptr) ? unisonWtSpreadParam->load() : engine.getUnisonWtSpread();
     root->setAttribute ("masterVolume", static_cast<double> (curVol));
@@ -624,6 +634,7 @@ std::unique_ptr<juce::XmlElement> CZ1AudioProcessor::createStateXml()
     root->setAttribute ("dcw2DepthOffset", static_cast<double> (curDcw2Offset));
     root->setAttribute ("unisonVoices", curUnisonVoices);
     root->setAttribute ("unisonDetune", static_cast<double> (curUnisonDetune));
+    root->setAttribute ("unisonMix", static_cast<double> (curUnisonMix));
     root->setAttribute ("unisonSpread", static_cast<double> (curUnisonSpread));
     root->setAttribute ("unisonWtSpread", static_cast<double> (curUnisonWtSpread));
 
@@ -695,6 +706,7 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
     bool restoredDcw2OffsetFromApvts = false;
     bool restoredUnisonVoicesFromApvts = false;
     bool restoredUnisonDetuneFromApvts = false;
+    bool restoredUnisonMixFromApvts = false;
     bool restoredUnisonSpreadFromApvts = false;
     bool restoredUnisonWtSpreadFromApvts = false;
 
@@ -713,6 +725,7 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
                 if (id == "dcw2DepthOffset") restoredDcw2OffsetFromApvts = true;
                 if (id == "unisonVoices") restoredUnisonVoicesFromApvts = true;
                 if (id == "unisonDetune") restoredUnisonDetuneFromApvts = true;
+                if (id == "unisonMix") restoredUnisonMixFromApvts = true;
                 if (id == "unisonSpread") restoredUnisonSpreadFromApvts = true;
                 if (id == "unisonWtSpread") restoredUnisonWtSpreadFromApvts = true;
             }
@@ -793,6 +806,17 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
         }
     }
 
+    if (!restoredUnisonMixFromApvts)
+    {
+        if (auto* p = parameters.getParameter ("unisonMix"))
+        {
+            const float um = xmlState.hasAttribute ("unisonMix")
+                ? std::clamp (static_cast<float> (xmlState.getDoubleAttribute ("unisonMix", 0.75)), 0.0f, 1.0f)
+                : 0.75f;
+            p->setValueNotifyingHost (p->convertTo0to1 (um));
+        }
+    }
+
     if (!restoredUnisonSpreadFromApvts)
     {
         if (auto* p = parameters.getParameter ("unisonSpread"))
@@ -848,6 +872,11 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
             engine.setUnisonDetune (unisonDetuneParam->load());
         else if (xmlState.hasAttribute ("unisonDetune"))
             engine.setUnisonDetune (static_cast<float> (xmlState.getDoubleAttribute ("unisonDetune", 0.25)));
+
+        if (unisonMixParam != nullptr)
+            engine.setUnisonMix (unisonMixParam->load());
+        else if (xmlState.hasAttribute ("unisonMix"))
+            engine.setUnisonMix (static_cast<float> (xmlState.getDoubleAttribute ("unisonMix", 0.75)));
 
         if (unisonSpreadParam != nullptr)
             engine.setUnisonSpread (unisonSpreadParam->load());

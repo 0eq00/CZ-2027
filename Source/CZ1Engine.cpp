@@ -1128,7 +1128,7 @@ void CZ1Engine::silenceVoicePair(int pairIdx)
     v.midiNote = -1;
 }
 
-void CZ1Engine::computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& outPitchOffset, float& outPanL, float& outPanR, float& outWtOffset) const
+void CZ1Engine::computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& outPitchOffset, float& outPanL, float& outPanR, float& outWtOffset, float& outVoiceGain) const
 {
     const int n = std::clamp(unisonCount, 1, 7);
     const int idx = std::clamp(unisonIdx, 0, n - 1);
@@ -1139,6 +1139,7 @@ void CZ1Engine::computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& ou
         outPanL = 1.0f;
         outPanR = 1.0f;
         outWtOffset = 0.0f;
+        outVoiceGain = 1.0f;
         return;
     }
 
@@ -1181,6 +1182,32 @@ void CZ1Engine::computeUnisonVoiceParams(int unisonIdx, int unisonCount, int& ou
     // Symmetric Wavetable frame position offset across unison voices
     const float linNorm = (2.0f * static_cast<float>(idx) / static_cast<float>(n - 1)) - 1.0f;
     outWtOffset = linNorm * 0.5f * std::clamp(unisonWtSpread, 0.0f, 1.0f);
+
+    // Roland JP-8000 Super SAW MIX (side-voice volume balance) with RMS power normalization:
+    // - Odd counts (3, 5, 7): center voice vs detuned side voices
+    // - Even counts (4, 6): symmetric inner pair vs outer detuned voices
+    // - 2 voices: equal weight preserves stereo L/R balance
+    const float mix = std::clamp(unisonMix, 0.0f, 1.0f);
+    if (n == 2)
+    {
+        outVoiceGain = 0.70710678f; // 1 / sqrt(2)
+    }
+    else if ((n & 1) != 0)
+    {
+        const bool isCenter = (idx == (n - 1) / 2);
+        const float wCenter = 1.0f - 0.45f * mix;
+        const float wSide   = mix;
+        const float rmsNorm = 1.0f / std::sqrt(wCenter * wCenter + static_cast<float>(n - 1) * wSide * wSide);
+        outVoiceGain = (isCenter ? wCenter : wSide) * rmsNorm;
+    }
+    else
+    {
+        const bool isInner = (idx == (n / 2 - 1) || idx == (n / 2));
+        const float wInner = 1.0f - 0.45f * mix;
+        const float wOuter = mix;
+        const float rmsNorm = 1.0f / std::sqrt(2.0f * wInner * wInner + static_cast<float>(n - 2) * wOuter * wOuter);
+        outVoiceGain = (isInner ? wInner : wOuter) * rmsNorm;
+    }
 }
 
 void CZ1Engine::updateActiveUnisonVoices()
@@ -1189,7 +1216,7 @@ void CZ1Engine::updateActiveUnisonVoices()
     {
         if (v.active && v.unisonCount > 1)
         {
-            computeUnisonVoiceParams(v.unisonIndex, v.unisonCount, v.unisonPitchOffset, v.panL, v.panR, v.wtPositionOffset);
+            computeUnisonVoiceParams(v.unisonIndex, v.unisonCount, v.unisonPitchOffset, v.panL, v.panR, v.wtPositionOffset, v.unisonGain);
         }
     }
 }
@@ -1200,6 +1227,16 @@ void CZ1Engine::setUnisonDetune(float detune)
     if (std::abs(clamped - unisonDetune) > 1e-6f)
     {
         unisonDetune = clamped;
+        updateActiveUnisonVoices();
+    }
+}
+
+void CZ1Engine::setUnisonMix(float mix)
+{
+    const float clamped = std::clamp(mix, 0.0f, 1.0f);
+    if (std::abs(clamped - unisonMix) > 1e-6f)
+    {
+        unisonMix = clamped;
         updateActiveUnisonVoices();
     }
 }
@@ -1224,7 +1261,7 @@ void CZ1Engine::setUnisonWtSpread(float wtSpread)
     }
 }
 
-int CZ1Engine::findVoiceToAllocate(int midiNote, const std::array<bool, 32>& excludeMask)
+int CZ1Engine::findVoiceToAllocate(int midiNote, const std::array<bool, NUM_VOICE_PAIRS>& excludeMask)
 {
     // 1. Priority: Reuse an existing voice already assigned to this exact note (even if releasing)
     for (int i = 0; i < NUM_VOICE_PAIRS; ++i)
@@ -1385,7 +1422,6 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
     const int vel = std::clamp(velocity, 1, 127);
     const uint64_t groupNoteCounter = ++globalNoteCounter;
     const int kOffset = getKeyRateOffset(midiNote);
-    const float groupUnisonGain = 1.0f / std::sqrt(static_cast<float>(count));
 
     const int lineMode = preset.lineMode;
     const auto& lineDef1 = preset.lines[0];
@@ -1421,7 +1457,8 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
         float uPanL = 1.0f;
         float uPanR = 1.0f;
         float uWtOffset = 0.0f;
-        computeUnisonVoiceParams(u, count, uPitchOffset, uPanL, uPanR, uWtOffset);
+        float uVoiceGain = 1.0f;
+        computeUnisonVoiceParams(u, count, uPitchOffset, uPanL, uPanR, uWtOffset, uVoiceGain);
 
         voice.midiNote = midiNote;
         voice.velocity = vel;
@@ -1450,7 +1487,7 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
         voice.unisonIndex       = u;
         voice.unisonCount       = count;
         voice.unisonPitchOffset = uPitchOffset;
-        voice.unisonGain        = groupUnisonGain;
+        voice.unisonGain        = uVoiceGain;
         voice.panL              = uPanL;
         voice.panR              = uPanR;
         voice.wtPositionOffset  = uWtOffset;

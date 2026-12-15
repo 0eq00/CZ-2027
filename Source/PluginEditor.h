@@ -417,7 +417,7 @@ private:
     LcdScreen currentScreen = LcdScreen::Default;
     int activeLine = 0;   // 0 = Line 1, 1 = Line 2
     int mwPage = 0;       // 0 = MOD.WHEEL, 1 = MOD.AFTER TOUCH, 2 = AMP.AFTER TOUCH
-    int unisonPage = 0;   // 0 = VOICES, 1 = DETUNE, 2 = SPREAD, 3 = WT SPREAD
+    int unisonPage = 0;   // 0 = VOICES, 1 = DETUNE, 2 = MIX, 3 = SPREAD, 4 = WT SPREAD
     int cursorField = 0;
 
     int flashTicks = 0;
@@ -437,6 +437,7 @@ private:
     CZ1Engine::EffectSettings lastObservedEffect;
     int   lastObservedUnisonVoices = 1;
     float lastObservedUnisonDetune = 0.25f;
+    float lastObservedUnisonMix = 0.75f;
     float lastObservedUnisonSpread = 0.50f;
     float lastObservedUnisonWtSpread = 0.0f;
     float currentUiScale = 1.0f;

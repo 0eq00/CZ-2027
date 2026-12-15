@@ -12,8 +12,8 @@ const VOLUME_SHIFT = 12;
 const ENV_DCA_SHIFT = 16;
 const ENV_DCW_SHIFT = 16;
 const ENV_DCO_SHIFT = 11;
-const NUM_CHIPS = 8;
-const NUM_VOICE_PAIRS = 32;
+const NUM_CHIPS = 16;
+const NUM_VOICE_PAIRS = 64;
 const WT_FRAME_SIZE = 2048;
 const WT_FRAME_MASK = WT_FRAME_SIZE - 1;
 const WT_MAX_FRAMES = 256;
@@ -45,41 +45,13 @@ function sampleWavetableInterpolated(wt, phaseNorm, position) {
   return s0 + fracF * (s1 - s0);
 }
 
-const VOICE_PAIRS = [
-  // Interleaved across 8 chips for balanced polyphonic / unison load
-  { chipIndex: 0, v1: 7, v2: 2 },
-  { chipIndex: 1, v1: 7, v2: 2 },
-  { chipIndex: 2, v1: 7, v2: 2 },
-  { chipIndex: 3, v1: 7, v2: 2 },
-  { chipIndex: 4, v1: 7, v2: 2 },
-  { chipIndex: 5, v1: 7, v2: 2 },
-  { chipIndex: 6, v1: 7, v2: 2 },
-  { chipIndex: 7, v1: 7, v2: 2 },
-  { chipIndex: 0, v1: 1, v2: 4 },
-  { chipIndex: 1, v1: 1, v2: 4 },
-  { chipIndex: 2, v1: 1, v2: 4 },
-  { chipIndex: 3, v1: 1, v2: 4 },
-  { chipIndex: 4, v1: 1, v2: 4 },
-  { chipIndex: 5, v1: 1, v2: 4 },
-  { chipIndex: 6, v1: 1, v2: 4 },
-  { chipIndex: 7, v1: 1, v2: 4 },
-  { chipIndex: 0, v1: 3, v2: 6 },
-  { chipIndex: 1, v1: 3, v2: 6 },
-  { chipIndex: 2, v1: 3, v2: 6 },
-  { chipIndex: 3, v1: 3, v2: 6 },
-  { chipIndex: 4, v1: 3, v2: 6 },
-  { chipIndex: 5, v1: 3, v2: 6 },
-  { chipIndex: 6, v1: 3, v2: 6 },
-  { chipIndex: 7, v1: 3, v2: 6 },
-  { chipIndex: 0, v1: 5, v2: 0 },
-  { chipIndex: 1, v1: 5, v2: 0 },
-  { chipIndex: 2, v1: 5, v2: 0 },
-  { chipIndex: 3, v1: 5, v2: 0 },
-  { chipIndex: 4, v1: 5, v2: 0 },
-  { chipIndex: 5, v1: 5, v2: 0 },
-  { chipIndex: 6, v1: 5, v2: 0 },
-  { chipIndex: 7, v1: 5, v2: 0 },
-];
+// Interleaved dual-line voice pairs across 16 uPD933 chips (64 pairs = 128 oscillators)
+const VOICE_PAIRS = [];
+for (const [v1, v2] of [[7, 2], [1, 4], [3, 6], [5, 0]]) {
+  for (let chipIndex = 0; chipIndex < NUM_CHIPS; chipIndex++) {
+    VOICE_PAIRS.push({ chipIndex, v1, v2 });
+  }
+}
 
 const VOICE_MAP = [5, 0, 7, 2, 1, 4, 3, 6];
 
@@ -686,6 +658,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     // Roland JP-8000 Super SAW inspired UNISON state
     this.unisonVoices = 1;
     this.unisonDetune = 0.25;
+    this.unisonMix = 0.75;
     this.unisonSpread = 0.50;
     this.unisonWtSpread = 0.0;
     this.unisonPhaseSeed = 0x12345678;
@@ -855,6 +828,13 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
           const next = clamp(Number(msg.detune) || 0.0, 0.0, 1.0);
           if (Math.abs(next - this.unisonDetune) > 1e-6) {
             this.unisonDetune = next;
+            needsLiveUpdate = true;
+          }
+        }
+        if (msg.mix !== undefined) {
+          const next = clamp(Number(msg.mix) || 0.0, 0.0, 1.0);
+          if (Math.abs(next - this.unisonMix) > 1e-6) {
+            this.unisonMix = next;
             needsLiveUpdate = true;
           }
         }
@@ -1086,6 +1066,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       outVoice.panL = 1.0;
       outVoice.panR = 1.0;
       outVoice.wtPositionOffset = 0.0;
+      outVoice.unisonGain = 1.0;
       return;
     }
 
@@ -1102,6 +1083,25 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
 
     const linNorm = (2.0 * idx) / (n - 1) - 1.0;
     outVoice.wtPositionOffset = linNorm * 0.5 * clamp(this.unisonWtSpread, 0.0, 1.0);
+
+    // JP-8000 Super SAW MIX (side-voice volume balance) with RMS power normalization
+    const mix = clamp(this.unisonMix, 0.0, 1.0);
+    if (n === 2) {
+      outVoice.unisonGain = 0.70710678;
+    } else if ((n & 1) !== 0) {
+      const isCenter = idx === (n - 1) >> 1;
+      const wCenter = 1.0 - 0.45 * mix;
+      const wSide = mix;
+      const rmsNorm = 1.0 / Math.sqrt(wCenter * wCenter + (n - 1) * wSide * wSide);
+      outVoice.unisonGain = (isCenter ? wCenter : wSide) * rmsNorm;
+    } else {
+      const half = n >> 1;
+      const isInner = idx === half - 1 || idx === half;
+      const wInner = 1.0 - 0.45 * mix;
+      const wOuter = mix;
+      const rmsNorm = 1.0 / Math.sqrt(2.0 * wInner * wInner + (n - 2) * wOuter * wOuter);
+      outVoice.unisonGain = (isInner ? wInner : wOuter) * rmsNorm;
+    }
   }
 
   updateActiveUnisonVoices() {
@@ -1238,7 +1238,6 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     const vel = clamp(velocity, 1, 127);
     const groupNoteCounter = ++this.globalNoteCounter;
     const kOffset = getKeyRateOffset(midiNote);
-    const groupUnisonGain = 1.0 / Math.sqrt(count);
 
     const lineMode = preset.lineMode;
     const lineDef1 = preset.lines[0];
@@ -1291,7 +1290,6 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       voice.line2Note = line2Note;
       voice.unisonIndex = u;
       voice.unisonCount = count;
-      voice.unisonGain = groupUnisonGain;
       this.computeUnisonVoiceParams(u, count, voice);
 
       const v1 = voice.v1;
