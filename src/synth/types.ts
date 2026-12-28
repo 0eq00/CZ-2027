@@ -56,6 +56,7 @@ export interface EffectSettings {
   portamentoOn: boolean;
   glideOn: boolean;
   soloOn: boolean;
+  soloTriggerMode: number; // 0=Continue (legacy), 1=Legato (Single Trigger), 2=Hard Retrigger
   portamentoSweep: number; // 0=fixed time, 1=variable time
   portamentoTime: number; // 0..99
   glideNote: number; // -12..+12
@@ -89,7 +90,29 @@ export type LcdScreenMode =
   | 'effect_bend'
   | 'effect_mwat'
   | 'effect_unison'
+  | 'effect_solo'
   | 'vibrato';
+
+export const SOLO_TRIGGER_MODES = [
+  {
+    value: 0,
+    label: 'CONTINUE',
+    shortLabel: 'CONT',
+    description: '現実装: 現在のエンベロープレベルからStep 0へ継続遷移',
+  },
+  {
+    value: 1,
+    label: 'LEGATO',
+    shortLabel: 'LEGA',
+    description: 'シングル・トリガー: エンベロープと位相を維持してピッチのみ更新',
+  },
+  {
+    value: 2,
+    label: 'RETRIG',
+    shortLabel: 'RETR',
+    description: 'ハード再トリガー: 常に0からエンベロープを明確に再トリガー',
+  },
+] as const;
 
 export const DEFAULT_UNISON_SETTINGS: UnisonSettings = {
   voices: 1,
@@ -104,6 +127,7 @@ export const DEFAULT_EFFECT_SETTINGS: EffectSettings = {
   portamentoOn: false,
   glideOn: false,
   soloOn: false,
+  soloTriggerMode: 0,
   portamentoSweep: 0,
   portamentoTime: 24,
   glideNote: -2,

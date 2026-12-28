@@ -691,6 +691,7 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
       portamentoOn: false,
       glideOn: false,
       soloOn: false,
+      soloTriggerMode: 0, // 0=Continue (legacy), 1=Legato (Single Trigger), 2=Hard Retrigger
       portamentoSweep: 0,
       portamentoTime: 24,
       glideNote: -2,
@@ -879,6 +880,15 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
         this.heldNotes = [this.heldNotes[this.heldNotes.length - 1]];
       }
     }
+    next.soloTriggerMode = clamp(
+      Math.round(
+        next.soloTriggerMode !== undefined
+          ? Number(next.soloTriggerMode) || 0
+          : this.effectSettings.soloTriggerMode
+      ),
+      0,
+      2
+    );
     this.effectSettings = next;
   }
 
@@ -1263,9 +1273,57 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
     this.unisonPhaseSeed = (Math.imul(this.unisonPhaseSeed, 1664525) + 1013904223) >>> 0;
     const noteBasePhase = (this.unisonPhaseSeed >>> 17) & 0x7fff;
 
+    const soloMode = this.effectSettings.soloOn
+      ? clamp(Math.round(Number(this.effectSettings.soloTriggerMode) || 0), 0, 2)
+      : 0;
+    let isLegatoPitchOnly = false;
+    if (this.effectSettings.soloOn && soloMode === 1 && wasLegato) {
+      let allVoicesSounding = true;
+      for (let u = 0; u < count; u++) {
+        const v = this.allocatedVoices[voiceIndices[u]];
+        if (!v.active || v.isReleased) {
+          allVoicesSounding = false;
+          break;
+        }
+      }
+      isLegatoPitchOnly = allVoicesSounding;
+    }
+
     for (let u = 0; u < count; u++) {
       const idx = voiceIndices[u];
       const voice = this.allocatedVoices[idx];
+
+      if (isLegatoPitchOnly) {
+        voice.midiNote = midiNote;
+        voice.keyHeld = true;
+        voice.noteOnCounter = groupNoteCounter;
+        voice.currentPitchUnits = startPitchUnits;
+        voice.targetPitchUnits = targetBasePitch;
+        voice.pitchGlideStep = pitchGlideStep;
+        voice.keyRateOffset = kOffset;
+        voice.line1Note = line1Note;
+        voice.line2Note = line2Note;
+        voice.unisonIndex = u;
+        voice.unisonCount = count;
+        this.computeUnisonVoiceParams(u, count, voice);
+
+        const v1 = voice.v1;
+        const v2 = voice.v2;
+        const chip = this.chips[voice.chipIndex];
+
+        const basePitch = clamp(
+          Math.round(startPitchUnits) + bendShift + voice.currentVibPitchOffset + voice.unisonPitchOffset,
+          0,
+          0xffff
+        );
+        const line2Pitch = clamp(basePitch + detuneShift, 0, 0xffff);
+
+        chip.writeReg(0x60 + v1, basePitch);
+        chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);
+        chip.updatePitchStep(v1, this.pitchTable, this.pitchFine);
+        chip.updatePitchStep(v2, this.pitchTable, this.pitchFine);
+        continue;
+      }
 
       voice.midiNote = midiNote;
       voice.velocity = vel;
@@ -1301,6 +1359,15 @@ class CZ1WorkletProcessor extends AudioWorkletProcessor {
 
       chip.voices[v1].pmLevel = 0;
       chip.voices[v2].pmLevel = 0;
+
+      if (this.effectSettings.soloOn && soloMode === 2) {
+        chip.dca[v1].current = 0;
+        chip.dcw[v1].current = 0;
+        chip.dco[v1].current = 0;
+        chip.dca[v2].current = 0;
+        chip.dcw[v2].current = 0;
+        chip.dco[v2].current = 0;
+      }
 
       chip.writeReg(0x60 + v1, basePitch);
       chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);

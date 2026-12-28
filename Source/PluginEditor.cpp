@@ -2257,10 +2257,52 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
 
     setupToggle (soloToggle, initEff.soloOn, [this]()
     {
-        const juce::ScopedLock sl (audioProcessor.getEngineLock());
-        audioProcessor.getEngine().setSoloOn (soloToggle.getToggleState());
+        const bool nextSolo = soloToggle.getToggleState();
+        int curMode = 0;
+        {
+            const juce::ScopedLock sl (audioProcessor.getEngineLock());
+            auto& eng = audioProcessor.getEngine();
+            eng.setSoloOn (nextSolo);
+            curMode = std::clamp (eng.getEffectSettings().soloTriggerMode, 0, 2);
+        }
+        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
+        soloModeBtn.setButtonText (kSoloShortTags[curMode]);
+        soloModeBtn.setVisible (nextSolo);
+        if (nextSolo)
+        {
+            currentScreen = LcdScreen::EffectSolo;
+            cursorField = 0;
+        }
+        else if (currentScreen == LcdScreen::EffectSolo)
+        {
+            currentScreen = LcdScreen::Default;
+            cursorField = 0;
+        }
+        updateLcdInlineControls();
+        syncKeyboardFocusForScreen();
         repaint();
     });
+
+    {
+        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
+        styleHardwareButton (soloModeBtn, false);
+        soloModeBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff10202a));
+        soloModeBtn.setColour (juce::TextButton::textColourOffId, kColCyanBright);
+        soloModeBtn.setButtonText (kSoloShortTags[std::clamp (initEff.soloTriggerMode, 0, 2)]);
+        soloModeBtn.setVisible (initEff.soloOn);
+        soloModeBtn.onClick = [this]()
+        {
+            currentScreen = (currentScreen == LcdScreen::EffectSolo)
+                ? LcdScreen::Default
+                : LcdScreen::EffectSolo;
+            cursorField = 0;
+            updateLcdInlineControls();
+            syncKeyboardFocusForScreen();
+            repaint();
+        };
+        contentComponent.addAndMakeVisible (soloModeBtn);
+        soloModeBtn.setVisible (initEff.soloOn);
+    }
 
     setupToggle (modulationToggle, initEff.modulationOn, [this]()
     {
@@ -2943,7 +2985,8 @@ void CZ1AudioProcessorEditor::updateLcdInlineControls()
                              currentScreen == LcdScreen::EffectGlide ||
                              currentScreen == LcdScreen::EffectBendRange ||
                              currentScreen == LcdScreen::EffectMwAt ||
-                             currentScreen == LcdScreen::EffectUnison);
+                             currentScreen == LcdScreen::EffectUnison ||
+                             currentScreen == LcdScreen::EffectSolo);
     const bool showNext   = (currentScreen == LcdScreen::EffectPortamento ||
                              currentScreen == LcdScreen::EffectGlide ||
                              currentScreen == LcdScreen::EffectMwAt ||
@@ -3011,6 +3054,11 @@ void CZ1AudioProcessorEditor::syncControlsFromEngine()
     }
 
     soloToggle.setToggleState       (eff.soloOn,       juce::dontSendNotification);
+    {
+        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
+        soloModeBtn.setButtonText (kSoloShortTags[std::clamp (eff.soloTriggerMode, 0, 2)]);
+        soloModeBtn.setVisible (eff.soloOn);
+    }
     modulationToggle.setToggleState (eff.modulationOn, juce::dontSendNotification);
     portamentoToggle.setToggleState (eff.portamentoOn, juce::dontSendNotification);
     glideToggle.setToggleState      (eff.glideOn,      juce::dontSendNotification);
@@ -3167,6 +3215,13 @@ void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
         if (mwPage == 0)      eff.modWheelDepth      = std::clamp (eff.modWheelDepth + delta, 0, 99);
         else if (mwPage == 1) eff.modAfterTouchDepth = std::clamp (eff.modAfterTouchDepth + delta, 0, 99);
         else                  eff.ampAfterTouchRange = std::clamp (eff.ampAfterTouchRange + delta, 0, 15);
+    }
+    else if (currentScreen == LcdScreen::EffectSolo)
+    {
+        const int step = (delta >= 0) ? 1 : -1;
+        eff.soloTriggerMode = (eff.soloTriggerMode + step + 3) % 3;
+        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
+        soloModeBtn.setButtonText (kSoloShortTags[eff.soloTriggerMode]);
     }
 
     engine.setEffectSettings (eff);
@@ -3640,6 +3695,14 @@ void CZ1AudioProcessorEditor::timerCallback()
 
     if (soloToggle.getToggleState() != curEff.soloOn)
         soloToggle.setToggleState (curEff.soloOn, juce::dontSendNotification);
+    {
+        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
+        const juce::String tag (kSoloShortTags[std::clamp (curEff.soloTriggerMode, 0, 2)]);
+        if (soloModeBtn.isVisible() != curEff.soloOn)
+            soloModeBtn.setVisible (curEff.soloOn);
+        if (soloModeBtn.getButtonText() != tag)
+            soloModeBtn.setButtonText (tag);
+    }
     if (modulationToggle.getToggleState() != curEff.modulationOn)
         modulationToggle.setToggleState (curEff.modulationOn, juce::dontSendNotification);
     if (portamentoToggle.getToggleState() != curEff.portamentoOn)
@@ -3659,6 +3722,7 @@ void CZ1AudioProcessorEditor::timerCallback()
         curEff.portamentoOn       != lastObservedEffect.portamentoOn ||
         curEff.glideOn            != lastObservedEffect.glideOn ||
         curEff.soloOn             != lastObservedEffect.soloOn ||
+        curEff.soloTriggerMode    != lastObservedEffect.soloTriggerMode ||
         curEff.portamentoSweep    != lastObservedEffect.portamentoSweep ||
         curEff.portamentoTime     != lastObservedEffect.portamentoTime ||
         curEff.glideNote          != lastObservedEffect.glideNote ||
@@ -3773,6 +3837,16 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
             if (unisonPage == 3)
                 return { pad16 ("     UNISON"), pad16 ("   SPREAD = " + fmt2 (spread0to99)), 1, 12, 2 };
             return { pad16 ("     UNISON"), pad16 (" WT SPREAD = " + fmt2 (wtSpread0to99)), 1, 13, 2 };
+        }
+
+        case LcdScreen::EffectSolo:
+        {
+            static const char* kSoloModeNames[3] = { "CONTINUE", "LEGATO", "RETRIG" };
+            const int mode = std::clamp (eff.soloTriggerMode, 0, 2);
+            const juce::String modeName (kSoloModeNames[mode]);
+            return { pad16 ("  SOLO TRIGGER"),
+                     pad16 ("  MODE=" + modeName),
+                     1, 7, modeName.length() };
         }
     }
 
@@ -3997,8 +4071,12 @@ void CZ1AudioProcessorEditor::paintContent (juce::Graphics& g)
 
     if (currentScreen == LcdScreen::Default)
     {
+        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
+        const juce::String soloTag = " [" + juce::String (kSoloShortTags[std::clamp (curEff.soloTriggerMode, 0, 2)]) + "]";
         const juce::String voiceSuffix = curEff.soloOn
-            ? (curUnisonVoices > 1 ? (" / " + juce::String (curUnisonVoices) + " MONO U" + juce::String (curUnisonVoices)) : " / 1 MONO")
+            ? (curUnisonVoices > 1
+                ? (" / " + juce::String (curUnisonVoices) + " MONO U" + juce::String (curUnisonVoices) + soloTag)
+                : (" / 1 MONO" + soloTag))
             : (curUnisonVoices > 1
                 ? (" / 64 U" + juce::String (curUnisonVoices))
                 : ((curPreset.lineMode == 0 || curPreset.lineMode == 1) ? " / 64 SINGLE" : " / 64 DUAL"));
@@ -4263,7 +4341,8 @@ void CZ1AudioProcessorEditor::layoutContent()
     effectMwAtBtn.setBounds       (113, 188, 73, 42);
     effectUnisonBtn.setBounds     (32,  247, 154, 34);
 
-    soloToggle.setBounds          (34, 306, 150, 26);
+    soloToggle.setBounds          (34, 306, 98, 26);
+    soloModeBtn.setBounds         (136, 308, 48, 22);
     modulationToggle.setBounds    (34, 338, 150, 26);
     portamentoToggle.setBounds    (34, 370, 150, 26);
     glideToggle.setBounds         (34, 402, 150, 26);

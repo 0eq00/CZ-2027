@@ -1,0 +1,162 @@
+  Building Custom Rule D:/JAH/Develop/JUCE/11.CZ-1/CZ-2027/CMakeLists.txt
+  CZ1Engine.cpp
+  PluginProcessor.cpp
+  PluginEditor.cpp
+  juce_audio_processors.cpp
+  juce_gui_extra.cpp
+  juce_gui_basics.cpp
+  juce_gui_basics_2.cpp
+  juce_gui_basics_3.cpp
+  juce_gui_basics_4.cpp
+  juce_gui_basics_5.cpp
+  juce_graphics.cpp
+  juce_graphics_Harfbuzz.cpp
+  juce_events.cpp
+  juce_core.cpp
+  juce_core_CompilationTime.cpp
+  juce_data_structures.cpp
+  juce_audio_processors_headless.cpp
+  juce_audio_processors_headless_ara.cpp
+  juce_audio_processors_headless_lv2_libs.cpp
+  juce_audio_basics.cpp
+  juce_audio_devices.cpp
+  juce_audio_formats.cpp
+  juce_audio_utils.cpp
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(249,18): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/CZ1Engine.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(287,22): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/CZ1Engine.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(295,22): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/CZ1Engine.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(842,28): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(843,28): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(847,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(848,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(849,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(850,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(851,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(852,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(895,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(942,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(981,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失わ
+れる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(945,131): warning C4100: 'note': 参照されないパラメーター [D:\JAH\Develop\
+JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(945,116): warning C4100: 'keyFollow': 参照されないパラメーター [D:\JAH\Dev
+elop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1117,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1118,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1119,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1120,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1121,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1122,24): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1509,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1510,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1570,28): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1571,28): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1582,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1583,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1587,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1588,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1599,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1612,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1635,15): warning C4189: 'midiNote': ローカル変数が初期化されましたが、参照されていませ
+ん [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1634,15): warning C4189: 'kOffset': ローカル変数が初期化されましたが、参照されていません
+ [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1965,44): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2016,44): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2054,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2055,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2056,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2057,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2058,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(2059,32): warning C4244: '引数': 'int' から 'uint8_t' への変換です。データが失
+われる可能性があります。 [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1Engine.cpp(1845,19): warning C4189: 'kOffset': ローカル変数が初期化されましたが、参照されていません
+ [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(249,18): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/PluginEditor.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(287,22): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/PluginEditor.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(295,22): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/PluginEditor.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(249,18): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/PluginProcessor.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(287,22): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/PluginProcessor.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\CZ1SysExParser.h(295,22): warning C4996: 'strncpy': This function or variabl
+e may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online help
+ for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+  (ソース ファイル '../Source/PluginProcessor.cpp' をコンパイルしています)
+
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\PluginProcessor.cpp(141,18): warning C4996: 'strncpy': This function or vari
+able may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online h
+elp for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\PluginProcessor.cpp(148,18): warning C4996: 'strncpy': This function or vari
+able may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online h
+elp for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\PluginEditor.cpp(2266,13): error C3861: 'setScreen': 識別子が見つかりませんでした [D:\JAH\
+Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\PluginEditor.cpp(2268,13): error C3861: 'setScreen': 識別子が見つかりませんでした [D:\JAH\
+Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]
+D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\Source\PluginEditor.cpp(3426,14): warning C4996: 'strncpy': This function or variab
+le may be unsafe. Consider using strncpy_s instead. To disable deprecation, use _CRT_SECURE_NO_WARNINGS. See online hel
+p for details. [D:\JAH\Develop\JUCE\11.CZ-1\CZ-2027\build\CZ2027.vcxproj]

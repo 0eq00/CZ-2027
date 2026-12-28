@@ -572,6 +572,7 @@ void CZ1Engine::setEffectSettings(const EffectSettings& settings)
             next.portamentoOn = false;
     }
 
+    next.soloTriggerMode    = std::clamp(next.soloTriggerMode, 0, 2);
     next.portamentoSweep    = (next.portamentoSweep == 1) ? 1 : 0;
     next.portamentoTime     = std::clamp(next.portamentoTime, 0, 99);
     next.glideNote          = std::clamp(next.glideNote, -12, 12);
@@ -1448,6 +1449,23 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
     unisonPhaseSeed = unisonPhaseSeed * 1664525u + 1013904223u;
     const uint32_t noteBasePhase = (unisonPhaseSeed >> 17) & 0x7fffu;
 
+    const int soloMode = effectSettings.soloOn ? std::clamp(effectSettings.soloTriggerMode, 0, 2) : 0;
+    bool isLegatoPitchOnly = false;
+    if (effectSettings.soloOn && soloMode == 1 && wasLegato)
+    {
+        bool allVoicesSounding = true;
+        for (int u = 0; u < count; ++u)
+        {
+            const auto& v = allocatedVoices[static_cast<size_t>(voiceIndices[static_cast<size_t>(u)])];
+            if (!v.active || v.isReleased)
+            {
+                allVoicesSounding = false;
+                break;
+            }
+        }
+        isLegatoPitchOnly = allVoicesSounding;
+    }
+
     for (int u = 0; u < count; ++u)
     {
         const int idx = voiceIndices[static_cast<size_t>(u)];
@@ -1459,6 +1477,41 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
         float uWtOffset = 0.0f;
         float uVoiceGain = 1.0f;
         computeUnisonVoiceParams(u, count, uPitchOffset, uPanL, uPanR, uWtOffset, uVoiceGain);
+
+        if (isLegatoPitchOnly)
+        {
+            voice.midiNote          = midiNote;
+            voice.keyHeld           = true;
+            voice.noteOnCounter     = groupNoteCounter;
+            voice.currentPitchUnits = startPitchUnits;
+            voice.targetPitchUnits  = targetBasePitch;
+            voice.pitchGlideStep    = pitchGlideStep;
+            voice.keyRateOffset     = kOffset;
+            voice.line1Note         = line1Note;
+            voice.line2Note         = line2Note;
+            voice.unisonIndex       = u;
+            voice.unisonCount       = count;
+            voice.unisonPitchOffset = uPitchOffset;
+            voice.unisonGain        = uVoiceGain;
+            voice.panL              = uPanL;
+            voice.panR              = uPanR;
+            voice.wtPositionOffset  = uWtOffset;
+
+            const int v1 = voice.v1;
+            const int v2 = voice.v2;
+            Upd933Chip& chip = chips[static_cast<size_t>(voice.chipIndex)];
+
+            const uint16_t basePitch = static_cast<uint16_t>(std::clamp(
+                static_cast<int>(std::round(startPitchUnits)) + bendShift + voice.currentVibPitchOffset + uPitchOffset, 0, 0xffff));
+            const uint16_t line2Pitch = static_cast<uint16_t>(std::clamp(
+                static_cast<int>(basePitch) + detuneShift, 0, 0xffff));
+
+            chip.writeReg(0x60 + v1, basePitch);
+            chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);
+            chip.updatePitchStep(v1, pitchTable, pitchFine);
+            chip.updatePitchStep(v2, pitchTable, pitchFine);
+            continue;
+        }
 
         voice.midiNote = midiNote;
         voice.velocity = vel;
@@ -1503,6 +1556,16 @@ void CZ1Engine::triggerVoiceNoteOn(int midiNote, int velocity, bool wasLegato)
 
         chip.voices[v1].pmLevel = 0;
         chip.voices[v2].pmLevel = 0;
+
+        if (effectSettings.soloOn && soloMode == 2)
+        {
+            chip.dca[v1].current = 0;
+            chip.dcw[v1].current = 0;
+            chip.dco[v1].current = 0;
+            chip.dca[v2].current = 0;
+            chip.dcw[v2].current = 0;
+            chip.dco[v2].current = 0;
+        }
 
         chip.writeReg(0x60 + v1, basePitch);
         chip.writeReg(0x60 + v2, hasLine2 ? line2Pitch : basePitch);

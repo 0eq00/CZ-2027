@@ -187,6 +187,7 @@ public:
         bool  portamentoOn = false;
         bool  glideOn = false;
         bool  soloOn = false;
+        int   soloTriggerMode = 0;     // 0 = Continue (legacy), 1 = Legato (Single Trigger), 2 = Hard Retrigger
         int   portamentoSweep = 0;     // 0 = fixed time, 1 = variable time
         int   portamentoTime = 30;     // 0..99
         int   glideNote = -2;          // -12..+12 semitones

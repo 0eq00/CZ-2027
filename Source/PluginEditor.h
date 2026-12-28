@@ -45,7 +45,8 @@ private:
         EffectGlide,
         EffectBendRange,
         EffectMwAt,
-        EffectUnison
+        EffectUnison,
+        EffectSolo
     };
 
     enum class EnvTarget
@@ -346,6 +347,7 @@ private:
     juce::TextButton   effectMwAtBtn       { "M.WHEEL\n/A.TOUCH" };
     juce::TextButton   effectUnisonBtn     { "UNISON" };
     juce::ToggleButton soloToggle          { "SOLO" };
+    juce::TextButton   soloModeBtn         { "CONT" };
     juce::ToggleButton modulationToggle    { "MODULATION" };
     juce::ToggleButton portamentoToggle    { "PORTAMENTO" };
     juce::ToggleButton glideToggle         { "GLIDE" };

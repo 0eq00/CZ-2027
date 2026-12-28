@@ -654,6 +654,7 @@ std::unique_ptr<juce::XmlElement> CZ1AudioProcessor::createStateXml()
     effEl->setAttribute ("portamentoOn",       eff.portamentoOn);
     effEl->setAttribute ("glideOn",            eff.glideOn);
     effEl->setAttribute ("soloOn",             eff.soloOn);
+    effEl->setAttribute ("soloTriggerMode",    eff.soloTriggerMode);
     effEl->setAttribute ("portamentoSweep",    eff.portamentoSweep);
     effEl->setAttribute ("portamentoTime",     eff.portamentoTime);
     effEl->setAttribute ("glideNote",          eff.glideNote);
@@ -897,6 +898,7 @@ bool CZ1AudioProcessor::applyStateXml (const juce::XmlElement& xmlState)
             eff.portamentoOn       = effEl->getBoolAttribute ("portamentoOn", eff.portamentoOn);
             eff.glideOn            = effEl->getBoolAttribute ("glideOn", eff.glideOn);
             eff.soloOn             = effEl->getBoolAttribute ("soloOn", eff.soloOn);
+            eff.soloTriggerMode    = std::clamp (effEl->getIntAttribute ("soloTriggerMode", eff.soloTriggerMode), 0, 2);
             eff.portamentoSweep    = effEl->getIntAttribute ("portamentoSweep", eff.portamentoSweep);
             eff.portamentoTime     = effEl->getIntAttribute ("portamentoTime", eff.portamentoTime);
             eff.glideNote          = effEl->getIntAttribute ("glideNote", eff.glideNote);
