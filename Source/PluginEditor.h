@@ -45,8 +45,7 @@ private:
         EffectGlide,
         EffectBendRange,
         EffectMwAt,
-        EffectUnison,
-        EffectSolo
+        EffectUnison
     };
 
     enum class EnvTarget

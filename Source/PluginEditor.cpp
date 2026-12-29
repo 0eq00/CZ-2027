@@ -2268,18 +2268,6 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
         soloModeBtn.setButtonText (kSoloShortTags[curMode]);
         soloModeBtn.setVisible (nextSolo);
-        if (nextSolo)
-        {
-            currentScreen = LcdScreen::EffectSolo;
-            cursorField = 0;
-        }
-        else if (currentScreen == LcdScreen::EffectSolo)
-        {
-            currentScreen = LcdScreen::Default;
-            cursorField = 0;
-        }
-        updateLcdInlineControls();
-        syncKeyboardFocusForScreen();
         repaint();
     });
 
@@ -2292,12 +2280,17 @@ CZ1AudioProcessorEditor::CZ1AudioProcessorEditor (CZ1AudioProcessor& p)
         soloModeBtn.setVisible (initEff.soloOn);
         soloModeBtn.onClick = [this]()
         {
-            currentScreen = (currentScreen == LcdScreen::EffectSolo)
-                ? LcdScreen::Default
-                : LcdScreen::EffectSolo;
-            cursorField = 0;
-            updateLcdInlineControls();
-            syncKeyboardFocusForScreen();
+            int nextMode = 0;
+            {
+                const juce::ScopedLock sl (audioProcessor.getEngineLock());
+                auto& eng = audioProcessor.getEngine();
+                auto eff = eng.getEffectSettings();
+                nextMode = (std::clamp (eff.soloTriggerMode, 0, 2) + 1) % 3;
+                eff.soloTriggerMode = nextMode;
+                eng.setEffectSettings (eff);
+            }
+            static const char* kTags[3] = { "CONT", "LEGA", "RETR" };
+            soloModeBtn.setButtonText (kTags[nextMode]);
             repaint();
         };
         contentComponent.addAndMakeVisible (soloModeBtn);
@@ -2985,8 +2978,7 @@ void CZ1AudioProcessorEditor::updateLcdInlineControls()
                              currentScreen == LcdScreen::EffectGlide ||
                              currentScreen == LcdScreen::EffectBendRange ||
                              currentScreen == LcdScreen::EffectMwAt ||
-                             currentScreen == LcdScreen::EffectUnison ||
-                             currentScreen == LcdScreen::EffectSolo);
+                             currentScreen == LcdScreen::EffectUnison);
     const bool showNext   = (currentScreen == LcdScreen::EffectPortamento ||
                              currentScreen == LcdScreen::EffectGlide ||
                              currentScreen == LcdScreen::EffectMwAt ||
@@ -3215,13 +3207,6 @@ void CZ1AudioProcessorEditor::applyEffectAdjust (int delta)
         if (mwPage == 0)      eff.modWheelDepth      = std::clamp (eff.modWheelDepth + delta, 0, 99);
         else if (mwPage == 1) eff.modAfterTouchDepth = std::clamp (eff.modAfterTouchDepth + delta, 0, 99);
         else                  eff.ampAfterTouchRange = std::clamp (eff.ampAfterTouchRange + delta, 0, 15);
-    }
-    else if (currentScreen == LcdScreen::EffectSolo)
-    {
-        const int step = (delta >= 0) ? 1 : -1;
-        eff.soloTriggerMode = (eff.soloTriggerMode + step + 3) % 3;
-        static const char* kSoloShortTags[3] = { "CONT", "LEGA", "RETR" };
-        soloModeBtn.setButtonText (kSoloShortTags[eff.soloTriggerMode]);
     }
 
     engine.setEffectSettings (eff);
@@ -3837,16 +3822,6 @@ CZ1AudioProcessorEditor::LcdDisplayState CZ1AudioProcessorEditor::buildLcdState(
             if (unisonPage == 3)
                 return { pad16 ("     UNISON"), pad16 ("   SPREAD = " + fmt2 (spread0to99)), 1, 12, 2 };
             return { pad16 ("     UNISON"), pad16 (" WT SPREAD = " + fmt2 (wtSpread0to99)), 1, 13, 2 };
-        }
-
-        case LcdScreen::EffectSolo:
-        {
-            static const char* kSoloModeNames[3] = { "CONTINUE", "LEGATO", "RETRIG" };
-            const int mode = std::clamp (eff.soloTriggerMode, 0, 2);
-            const juce::String modeName (kSoloModeNames[mode]);
-            return { pad16 ("  SOLO TRIGGER"),
-                     pad16 ("  MODE=" + modeName),
-                     1, 7, modeName.length() };
         }
     }
 

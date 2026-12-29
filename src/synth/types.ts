@@ -90,7 +90,6 @@ export type LcdScreenMode =
   | 'effect_bend'
   | 'effect_mwat'
   | 'effect_unison'
-  | 'effect_solo'
   | 'vibrato';
 
 export const SOLO_TRIGGER_MODES = [

@@ -856,21 +856,13 @@ export function App() {
             {/* Vertical Performance Toggles + Analog BBD Chorus Depth */}
             <div className="flex flex-1 flex-col justify-between gap-2 rounded-md border border-[#222b3a] bg-[#0d1118] p-2.5">
               <div className="flex flex-col gap-2.5">
-                {/* SOLO Toggle + LCD Trigger Mode Shortcut */}
+                {/* SOLO Toggle + Direct Trigger Mode Cycle Button */}
                 <div className="flex items-center justify-between gap-1.5">
                   <button
                     type="button"
                     role="checkbox"
                     aria-checked={effect.soloOn}
-                    onClick={() => {
-                      const nextSolo = !effect.soloOn;
-                      updateEffect({ soloOn: nextSolo });
-                      if (nextSolo) {
-                        setLcdScreen('effect_solo');
-                      } else if (lcdScreen === 'effect_solo') {
-                        setLcdScreen('default');
-                      }
-                    }}
+                    onClick={() => updateEffect({ soloOn: !effect.soloOn })}
                     className="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none"
                   >
                     <span
@@ -887,20 +879,15 @@ export function App() {
                     </span>
                   </button>
                   {effect.soloOn && (() => {
-                    const curMode = SOLO_TRIGGER_MODES[clamp(Math.round(effect.soloTriggerMode ?? 0), 0, 2)];
-                    const isEditing = lcdScreen === 'effect_solo';
+                    const curIdx = clamp(Math.round(effect.soloTriggerMode ?? 0), 0, 2);
+                    const curMode = SOLO_TRIGGER_MODES[curIdx];
+                    const nextIdx = (curIdx + 1) % 3;
                     return (
                       <button
                         type="button"
-                        title={`SOLO Trigger Mode: ${curMode.label} (${curMode.description})`}
-                        onClick={() =>
-                          setLcdScreen((cur) => (cur === 'effect_solo' ? 'default' : 'effect_solo'))
-                        }
-                        className={`rounded border px-1.5 py-0.5 font-lcd text-[9.5px] font-bold tracking-wider transition-colors cursor-pointer ${
-                          isEditing
-                            ? 'border-cyan-300 bg-cyan-500/25 text-cyan-100 shadow-[0_0_6px_rgba(34,211,238,0.4)]'
-                            : 'border-cyan-500/45 bg-[#10202a] text-cyan-300 hover:border-cyan-400 hover:text-cyan-100'
-                        }`}
+                        title={`SOLO Trigger: ${curMode.label} (${curMode.description}) — クリックで切替`}
+                        onClick={() => updateEffect({ soloTriggerMode: nextIdx })}
+                        className="rounded border border-cyan-500/45 bg-[#10202a] px-1.5 py-0.5 font-lcd text-[9.5px] font-bold tracking-wider text-cyan-300 transition-colors hover:border-cyan-300 hover:bg-cyan-500/20 hover:text-cyan-100 cursor-pointer"
                       >
                         {curMode.shortLabel}
                       </button>

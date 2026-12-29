@@ -409,47 +409,6 @@ export const LcdDisplay: React.FC<LcdDisplayProps> = ({
       );
     }
 
-    if (screen === 'effect_solo') {
-      const currentMode = clamp(Math.round(effect.soloTriggerMode ?? 0), 0, 2);
-      return (
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center justify-between">
-            <span className="font-lcd text-[13px] font-bold tracking-[0.18em] text-cyan-300">
-              SOLO TRIGGER
-            </span>
-            <button
-              type="button"
-              onClick={onCloseScreen}
-              className="text-[9px] font-bold tracking-wider text-cyan-400/80 hover:text-cyan-200 cursor-pointer"
-            >
-              HOME
-            </button>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5 font-lcd text-[11px]">
-            {SOLO_TRIGGER_MODES.map((m) => {
-              const selected = currentMode === m.value;
-              return (
-                <button
-                  key={m.value}
-                  type="button"
-                  title={m.description}
-                  aria-pressed={selected}
-                  onClick={() => onChangeEffect({ soloTriggerMode: m.value })}
-                  className={`h-5 rounded border px-1 font-bold tracking-wider transition-colors cursor-pointer ${
-                    selected
-                      ? 'border-cyan-300 bg-cyan-500/25 text-cyan-100 shadow-[0_0_8px_rgba(34,211,238,0.35)]'
-                      : 'border-cyan-500/35 bg-cyan-950/50 text-cyan-300/75 hover:border-cyan-400/70 hover:bg-cyan-900/50 hover:text-cyan-100'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      );
-    }
-
     if (screen === 'vibrato') {
       return (
         <div className="flex flex-col gap-1">
